@@ -59,7 +59,7 @@ small{color:#888}
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let clickOn=S.click!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, out, calDone, pauseAfter;
+let clickOn=S.click!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, song, out, calDone, pauseAfter;
 const tracks=[];
 const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,spk});
 $('click').textContent=clickOn?'Click on':'Click off';
@@ -120,7 +120,7 @@ function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
     setTimeout(()=>[...$('beats').children].forEach((d,i)=>d.classList.toggle('on',i==b)),Math.max(0,(t-ctx.currentTime)*1000));
     beatN++;nextBeat=t0+beatN*spb}}
 // loop = n bars from the bar line nearest the first sound; a pickup before that line wraps to the loop end
-// playback phase counts from that same bar line, so the first beat replays exactly where it was played
+// every take's first bar replays on song beat 1 (first track's start), whichever bar it was recorded on
 function bake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),buf=ctx.createBuffer(1,Lt,sr),ch=buf.getChannelData(0);
   for(let i=0;i<t.raw.length;i++){const r=t.off+i;if(r<Lt)ch[(r+Lt)%Lt]+=t.raw[i]}
   if(t.src)t.src.stop();const s=ctx.createBufferSource(),L=Lt/sr;s.buffer=buf;s.loop=true;s.connect(t.gain);
@@ -143,7 +143,7 @@ function onMsg({data:d}){
   if(d.rec&&armed>=0){const t=tracks[armed],sr=ctx.sampleRate,bf=bar*sr,t0f=t0*sr;
     // shift by round-trip latency, then measure from the nearest bar line
     const start=d.start-Math.round(+$('lat').value*sr/1000),line=t0f+Math.round((start-t0f)/bf)*bf;
-    t.raw=d.rec;t.off=Math.round(start-line);t.line=line/sr;t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));
+    if(!tracks.some(k=>k.raw))song=line/sr;t.raw=d.rec;t.off=Math.round(start-line);t.line=song;t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));
     t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
     t.el.querySelectorAll('.bars button').forEach((b,k)=>b.onclick=()=>{t.n=k+1;bake(t);draw(t)});
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
