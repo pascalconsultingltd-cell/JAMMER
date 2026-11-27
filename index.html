@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Jammer</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px system-ui,sans-serif;background:#111;color:#eee;padding:12px;user-select:none}
+h1{font-size:20px;margin:0 0 10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+label{font-size:13px;color:#aaa;display:flex;flex-direction:column;gap:2px}
+input[type=number]{width:70px;font-size:18px;padding:6px;background:#222;color:#eee;border:1px solid #444;border-radius:6px}
+button{font-size:16px;padding:10px 14px;border:0;border-radius:8px;background:#333;color:#eee}
+button:disabled{opacity:.4}
+#start{background:#2a6;width:100%;font-size:20px;padding:16px}
+#meter{position:relative;height:18px;background:#222;border-radius:4px;overflow:hidden;flex:1;min-width:150px}
+#lvl{height:100%;width:0;background:#4c4}
+#thrMark{position:absolute;top:0;bottom:0;width:2px;background:#f44}
+#beats{display:flex;gap:6px;margin-bottom:10px}
+#beats div{flex:1;height:14px;background:#222;border-radius:3px}
+#beats div.on{background:#fc3}
+.track{background:#1c1c1c;border-radius:10px;padding:10px;margin-bottom:10px}
+.track .main{width:100%;font-size:20px;padding:18px;position:relative;overflow:hidden}
+.track .main .prog{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.2)}
+.track .main span{position:relative}
+.track.armed .main{background:#a60;animation:blink .6s infinite alternate}
+.track.rec .main{background:#c22}
+.track.play .main{background:#264}
+.track.mute .main{background:#333;color:#888}
+@keyframes blink{to{opacity:.6}}
+.track .row{margin:8px 0 0}
+.track input[type=range]{flex:1}
+small{color:#888}
+</style>
+</head>
+<body>
+<h1>Jammer</h1>
+<div class="row">
+  <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
+  <label>Bars<input id="bars" type="number" min="1" max="16" value="2"></label>
+  <label>Beats/bar<input id="bpb" type="number" min="2" max="12" value="4"></label>
+  <label>Latency ms<input id="lat" type="number" min="0" max="500" value="0"></label>
+  <button id="click">Click on</button>
+</div>
+<button id="start">Start</button>
+<div id="ui" style="display:none">
+  <button id="stop" style="width:100%;font-size:20px;padding:14px;margin-bottom:10px;background:#a22">Stop</button>
+  <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
+  <div class="row"><label style="flex:1">Trigger threshold<input id="thr" type="range" min="0.005" max="0.5" step="0.005" value="0.08"></label></div>
+  <div id="beats"></div>
+  <div id="tracks"></div>
+  <small>Use headphones, otherwise the click and loops trigger the mic. Tap a track to arm it: recording starts at the first sound and lasts one loop. Tempo locks once a loop exists; clear all to change it.</small>
+</div>
+<script>
+const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
+for(const k of ['bpm','bars','bpb','lat','thr']) if(S[k]!=null) $(k).value=S[k];
+let clickOn=S.click!==false, ctx, node, master, t0, L, Lf, nextBeat, beatN, armed=-1;
+const tracks=[];
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bars:$('bars').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,click:clickOn});
+$('click').textContent=clickOn?'Click on':'Click off';
+$('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click on':'Click off';save()};
+// worklet: watches mic, on first sample above threshold records exactly one loop (with 20 ms pre-roll)
+const WORKLET=`class R extends AudioWorkletProcessor{
+constructor(){super();this.pre=new Float32Array(Math.round(sampleRate*.02));this.pi=0;this.armed=false;this.rec=null;this.peak=0;this.n=0;
+this.port.onmessage=e=>{const d=e.data;if('thr'in d)this.thr=d.thr;if('arm'in d){this.armed=d.arm;this.len=d.len;this.rec=null}}}
+process(inp){const x=inp[0][0];if(!x)return true;const P=this.pre,pl=P.length;
+for(let i=0;i<x.length;i++){const s=x[i],a=Math.abs(s);if(a>this.peak)this.peak=a;
+if(this.armed&&!this.rec&&a>this.thr){this.rec=new Float32Array(this.len);for(let j=0;j<pl;j++)this.rec[j]=P[(this.pi+j)%pl];this.pos=pl;this.start=currentFrame+i-pl;this.port.postMessage({started:1})}
+if(this.rec){this.rec[this.pos++]=s;if(this.pos>=this.len){this.port.postMessage({rec:this.rec,start:this.start},[this.rec.buffer]);this.rec=null;this.armed=false}}
+P[this.pi]=s;this.pi=(this.pi+1)%pl}
+if(++this.n%8==0){this.port.postMessage({peak:this.peak,pos:this.rec?this.pos/this.len:-1});this.peak=0}return true}}
+registerProcessor('rec',R)`;
+function geom(){const bpm=+$('bpm').value,bars=+$('bars').value,bpb=+$('bpb').value;L=bars*bpb*60/bpm;Lf=Math.round(L*ctx.sampleRate);return{bpm,bpb}}
+function hasLoops(){return tracks.some(t=>t.buf)||armed>=0}
+function lockTempo(){for(const k of ['bpm','bars','bpb'])$(k).disabled=hasLoops()}
+function resetTransport(){const{bpb}=geom();t0=ctx.currentTime+.1;nextBeat=t0;beatN=0;
+  $('beats').innerHTML='<div></div>'.repeat(bpb)}
+function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
+  while(nextBeat<ctx.currentTime+.12){const b=beatN%bpb,t=nextBeat;
+    if(clickOn){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=b?1000:1600;
+      g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.06)}
+    setTimeout(()=>[...$('beats').children].forEach((d,i)=>d.classList.toggle('on',i==b)),Math.max(0,(t-ctx.currentTime)*1000));
+    beatN++;nextBeat=t0+beatN*spb}}
+function play(t){if(t.src)t.src.stop();const s=ctx.createBufferSource();s.buffer=t.buf;s.loop=true;s.connect(t.gain);
+  const when=ctx.currentTime+.03;s.start(when,(((when-t0)%L)+L)%L);t.src=s}
+function draw(t){const el=t.el;el.className='track'+(t.i==armed?(t.recording?' rec':' armed'):t.buf?(t.muted?' mute':' play'):'');
+  el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(t.recording?'recording…':'waiting for sound'):t.buf?(t.muted?'muted':'playing'):'empty — tap to arm');
+  el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(t.i!=armed)el.querySelector('.prog').style.width=0;lockTempo()}
+function arm(i){const prev=armed;
+  if(armed==i){armed=-1;node.port.postMessage({arm:false})}
+  else{armed=i;tracks[i].recording=false;node.port.postMessage({arm:true,len:Lf,thr:+$('thr').value})}
+  if(prev>=0)draw(tracks[prev]);draw(tracks[i])}
+function onMsg({data:d}){
+  if('peak'in d){$('lvl').style.width=Math.min(100,d.peak*200)+'%';if(armed>=0&&d.pos>=0)tracks[armed].el.querySelector('.prog').style.width=d.pos*100+'%'}
+  if(d.started&&armed>=0){tracks[armed].recording=true;draw(tracks[armed])}
+  if(d.rec&&armed>=0){const t=tracks[armed],sr=ctx.sampleRate;
+    // place each sample at its loop phase so playback lands where it was played, minus round-trip latency
+    const start=d.start-Math.round(+$('lat').value*sr/1000),ph=(((start-Math.round(t0*sr))%Lf)+Lf)%Lf;
+    const buf=ctx.createBuffer(1,Lf,sr),ch=buf.getChannelData(0);for(let i=0;i<Lf;i++)ch[(ph+i)%Lf]=d.rec[i];
+    t.buf=buf;t.recording=false;armed=-1;play(t);draw(t)}}
+function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
+  el.innerHTML=`<button class="main"><div class="prog"></div><span></span></button><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="mute">Mute</button><button class="clr">Clear</button></div>`;
+  $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false};t.gain.connect(master);tracks.push(t);
+  el.querySelector('.main').onclick=()=>arm(i);
+  // boost up to ×20; the master limiter keeps it from clipping
+  el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value};
+  el.querySelector('.mute').onclick=()=>{t.muted=!t.muted;t.gain.gain.value=t.muted?0:+el.querySelector('input').value;draw(t)};
+  el.querySelector('.clr').onclick=()=>{if(t.src)t.src.stop();t.src=t.buf=null;if(armed==i)arm(i);draw(t)};draw(t)}}
+$('start').onclick=async()=>{
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    ctx=new AudioContext({latencyHint:'interactive'});
+    // data: URL, not blob:, so it also loads when opened as file://
+    await ctx.audioWorklet.addModule('data:text/javascript,'+encodeURIComponent(WORKLET));
+    node=new AudioWorkletNode(ctx,'rec',{numberOfOutputs:0});node.port.onmessage=onMsg;node.port.postMessage({thr:+$('thr').value});
+    ctx.createMediaStreamSource(stream).connect(node);
+    master=ctx.createDynamicsCompressor();master.threshold.value=-6;master.knee.value=0;master.ratio.value=20;master.attack.value=.002;master.release.value=.1;master.connect(ctx.destination);
+    if(!S.lat){$('lat').value=Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+20;save()}
+    navigator.wakeLock?.request('screen').catch(()=>{});
+    $('start').style.display='none';$('ui').style.display='';buildTracks();resetTransport();setInterval(scheduler,25)}
+  catch(e){alert('Mic/audio error: '+e.message)}};
+for(const k of ['bpm','bars','bpb'])$(k).onchange=()=>{save();if(ctx&&!hasLoops())resetTransport()};
+// suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
+$('stop').onclick=async()=>{const on=ctx.state=='running';await(on?ctx.suspend():ctx.resume());$('stop').textContent=on?'Play':'Stop';$('stop').style.background=on?'#2a6':'#a22'};
+$('lat').onchange=save;
+$('thr').oninput=()=>{save();$('thrMark').style.left=Math.min(100,$('thr').value*200)+'%';node?.port.postMessage({thr:+$('thr').value})};
+$('thrMark').style.left=Math.min(100,$('thr').value*200)+'%';
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.wakeLock?.request('screen').catch(()=>{})});
+</script>
+</body>
+</html>
