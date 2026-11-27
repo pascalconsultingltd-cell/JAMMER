@@ -6,22 +6,25 @@
 <title>Jammer</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;font:16px system-ui,sans-serif;background:#111;color:#eee;padding:12px;user-select:none}
-h1{font-size:20px;margin:0 0 10px}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
-label{font-size:13px;color:#aaa;display:flex;flex-direction:column;gap:2px}
-input[type=number]{width:70px;font-size:18px;padding:6px;background:#222;color:#eee;border:1px solid #444;border-radius:6px}
-button{font-size:16px;padding:10px 14px;border:0;border-radius:8px;background:#333;color:#eee}
+body{margin:0;font:14px system-ui,sans-serif;background:#111;color:#eee;padding:6px;user-select:none}
+.row{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:5px}
+label{font-size:11px;color:#aaa;display:flex;flex-direction:column;gap:1px}
+input[type=number]{width:52px;font-size:15px;padding:3px 4px;background:#222;color:#eee;border:1px solid #444;border-radius:5px}
+input[type=range]{height:18px;margin:0}
+select{font-size:14px;padding:7px 4px;background:#333;color:#eee;border:0;border-radius:6px;flex:1;min-width:0}
+button{font-size:14px;padding:7px 9px;border:0;border-radius:6px;background:#333;color:#eee}
 button:disabled{opacity:.4}
-#start{background:#2a6;width:100%;font-size:20px;padding:16px}
-#meter{position:relative;height:18px;background:#222;border-radius:4px;overflow:hidden;flex:1;min-width:150px}
+#start{background:#2a6;width:100%;font-size:18px;padding:14px}
+.big{flex:1;padding:9px 4px}
+#meter{position:relative;height:12px;background:#222;border-radius:3px;overflow:hidden;flex:1}
 #lvl{height:100%;width:0;background:#4c4}
 #thrMark{position:absolute;top:0;bottom:0;width:2px;background:#f44}
-#beats{display:flex;gap:6px;margin-bottom:10px}
-#beats div{flex:1;height:14px;background:#222;border-radius:3px}
+#beats{display:flex;gap:4px;margin-bottom:5px}
+#beats div{flex:1;height:8px;background:#222;border-radius:2px}
 #beats div.on{background:#fc3}
-.track{background:#1c1c1c;border-radius:10px;padding:10px;margin-bottom:10px}
-.track .main{width:100%;font-size:20px;padding:18px;position:relative;overflow:hidden}
+.track{background:#1c1c1c;border-radius:8px;padding:5px;margin-bottom:5px}
+.track .row{margin:0}
+.track .main{flex:1;font-size:14px;padding:10px 6px;position:relative;overflow:hidden;text-align:left}
 .track .main .prog{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.2)}
 .track .main span{position:relative}
 .track.armed .main{background:#a60;animation:blink .6s infinite alternate}
@@ -29,32 +32,37 @@ button:disabled{opacity:.4}
 .track.play .main{background:#264}
 .track.mute .main{background:#333;color:#888}
 @keyframes blink{to{opacity:.6}}
-.track .row{margin:8px 0 0}
 .track input[type=range]{flex:1}
-small{color:#888}
-.bars{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.bars button{min-width:44px;padding:10px 0}
+.bv{width:30px}
+small{color:#888;font-size:11px}
+.bars{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin-top:4px}
+.bars:empty{display:none}
+.bars button{min-width:0;padding:6px 0;font-size:11px;border-radius:3px}
 .bars button.sel{background:#2a6}
 </style>
 </head>
 <body>
-<h1>Jammer</h1>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
-  <label>Beats/bar<input id="bpb" type="number" min="2" max="12" value="4"></label>
-  <label>Latency ms<input id="lat" type="number" min="0" max="500" value="0"></label>
+  <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
+  <label>Lat ms<input id="lat" type="number" min="0" max="500" value="0"></label>
   <button id="click">Click on</button>
   <button id="spk">Headphones</button>
-  <label style="flex:1;min-width:120px">Click volume<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label>
+  <label style="flex:1;min-width:90px">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label>
 </div>
 <button id="start">Start</button>
 <div id="ui" style="display:none">
-  <button id="stop" style="width:100%;font-size:20px;padding:14px;margin-bottom:10px;background:#a22">Pause all</button>
+  <div class="row">
+    <button id="stop" class="big" style="background:#a22">Pause all</button>
+    <button id="muteall" class="big">Mute all</button>
+    <button id="savesong" class="big">Save</button>
+  </div>
+  <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button></div>
   <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
   <div class="row"><label style="flex:1">Trigger threshold<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div>
   <div id="beats"></div>
   <div id="tracks"></div>
-  <small>Use headphones, or Speaker mode: it plays a short noise burst to calibrate, then subtracts the click and loops from the mic. Keep the phone still. Tap a track to arm it: recording starts at the first sound. Tap again to stop, then pick how many bars loop. Tempo locks once a loop exists; clear all to change it.</small>
+  <small>Tap a track to arm: recording starts at the first sound, tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
@@ -128,7 +136,35 @@ function bake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),buf=ctx.creat
   t.el.querySelectorAll('.bars button').forEach((b,k)=>b.classList.toggle('sel',k+1==t.n))}
 function draw(t){const el=t.el,rec=t.i==armed&&recFrom!=null;el.className='track'+(t.i==armed?(rec?' rec':' armed'):t.raw?(t.muted?' mute':' play'):'');
   el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(rec?'recording… tap to stop':'waiting for sound'):t.raw?(t.muted?'muted':`playing ${t.n} of ${t.total} bars`):'empty — tap to arm');
-  el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(!rec)el.querySelector('.prog').style.width=0;lockTempo()}
+  el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(!rec)el.querySelector('.prog').style.width=0;lockTempo();
+  $('muteall').textContent=tracks.some(k=>k.raw&&!k.muted)?'Mute all':'Unmute all';if(tracks.length==N)autosave()}
+function setMute(t,m){t.muted=m;t.gain.gain.value=m?0:+t.el.querySelector('input').value;draw(t)}
+function setBars(t){t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
+  t.el.querySelectorAll('.bars button').forEach((b,k)=>b.onclick=()=>{t.n=k+1;bake(t);draw(t)})}
+// mute all only touches recorded tracks, so the next take plays once recorded
+$('muteall').onclick=()=>{const m=tracks.some(k=>k.raw&&!k.muted);tracks.forEach(k=>k.raw&&setMute(k,m))};
+// songs live in IndexedDB: settings plus each track's raw take, offset and chosen bars
+const db=new Promise((ok,ko)=>{const r=indexedDB.open('jammer',1);r.onupgradeneeded=()=>r.result.createObjectStore('songs');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+async function idb(mode,f){const r=f((await db).transaction('songs',mode).objectStore('songs'));return new Promise((ok,ko)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)})}
+async function listSongs(sel){const k=await idb('readonly',s=>s.getAllKeys());$('songs').innerHTML='<option value="">Load song…</option>'+k.filter(n=>n!=AUTO).map(n=>`<option>${n.replace(/</g,'&lt;')}</option>`).join('');$('songs').value=sel||''}
+$('savesong').onclick=async()=>{if(!tracks.some(t=>t.raw))return alert('Nothing recorded yet');
+  const name=prompt('Song name',$('songs').value||new Date().toLocaleString());if(!name)return;
+  const keys=await idb('readonly',s=>s.getAllKeys());if(keys.includes(name)&&name!=$('songs').value&&!confirm(`Replace "${name}"?`))return;
+  await idb('readwrite',s=>s.put(snap(),name));listSongs(name)};
+$('songs').onchange=async()=>{const name=$('songs').value;if(!name)return;
+  if(tracks.some(t=>t.raw)&&!confirm(`Load "${name}"? The current song is replaced.`))return listSongs('');
+  loadSong(await idb('readonly',s=>s.get(name)))};
+function snap(){return{bpm:+$('bpm').value,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,off:t.off,n:t.n,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted})}}
+// the current jam is kept under a reserved name after every change, and restored on Start after a refresh
+let autoT;const AUTO='(current jam)';function autosave(){clearTimeout(autoT);autoT=setTimeout(()=>idb('readwrite',s=>s.put(snap(),AUTO)),500)}
+function loadSong(d){if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
+  if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}
+  $('bpm').value=d.bpm;$('bpb').value=d.bpb;save();resetTransport();song=t0;
+  tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
+    inp.value=k?k.vol:1;t.el.querySelector('.bv').textContent='×'+inp.value;
+    if(k){Object.assign(t,{raw:k.raw,off:k.off,n:k.n,total:k.total,line:song});setBars(t);bake(t)}setMute(t,!!k?.muted)})}
+$('delsong').onclick=async()=>{const name=$('songs').value;if(!name)return alert('Pick a song in the list first');
+  if(confirm(`Delete "${name}" for good?`)){await idb('readwrite',s=>s.delete(name));listSongs('')}};
 function tap(i){const prev=armed;if(ctx.state!='running')run(true);
   if(armed==i&&recFrom!=null)return node.port.postMessage({stop:1});
   if(armed>=0){armed=-1;node.port.postMessage({arm:false})}
@@ -144,16 +180,15 @@ function onMsg({data:d}){
     // shift by round-trip latency, then measure from the nearest bar line
     const start=d.start-Math.round(+$('lat').value*sr/1000),line=t0f+Math.round((start-t0f)/bf)*bf;
     if(!tracks.some(k=>k.raw))song=line/sr;t.raw=d.rec;t.off=Math.round(start-line);t.line=song;t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));
-    t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
-    t.el.querySelectorAll('.bars button').forEach((b,k)=>b.onclick=()=>{t.n=k+1;bake(t);draw(t)});
+    setBars(t);
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
 function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="mute">Mute</button><button class="clr">Clear</button></div>`;
+  el.innerHTML=`<div class="row"><button class="main"><div class="prog"></div><span></span></button><button class="mute">Mute</button><button class="clr">Clear</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false};t.gain.connect(master);tracks.push(t);
   el.querySelector('.main').onclick=()=>tap(i);
   // boost up to ×20; the master limiter keeps it from clipping
-  el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value};
-  el.querySelector('.mute').onclick=()=>{t.muted=!t.muted;t.gain.gain.value=t.muted?0:+el.querySelector('input').value;draw(t)};
+  el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value;autosave()};
+  el.querySelector('.mute').onclick=()=>setMute(t,!t.muted);
   el.querySelector('.clr').onclick=()=>{if(t.src)t.src.stop();t.src=t.raw=null;el.querySelector('.bars').innerHTML='';if(armed==i)tap(i);draw(t)};draw(t)}}
 $('start').onclick=async()=>{
   try{ctx=new AudioContext({latencyHint:'interactive'});
@@ -166,7 +201,7 @@ $('start').onclick=async()=>{
     ctx.createMediaStreamSource(await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})).connect(node,0,0);
     if(!S.lat){$('lat').value=Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+20;save()}
     navigator.wakeLock?.request('screen').catch(()=>{});
-    $('start').style.display='none';$('ui').style.display='';buildTracks();resetTransport();setInterval(scheduler,25);if(spk)calibrate()}
+    $('start').style.display='none';$('ui').style.display='';buildTracks();resetTransport();setInterval(scheduler,25);listSongs();const j=await idb('readonly',s=>s.get(AUTO));if(j?.tracks.some(k=>k))loadSong(j);if(spk)calibrate()}
   catch(e){alert('Mic/audio error: '+e.message)}};
 for(const k of ['bpm','bpb'])$(k).onchange=()=>{save();if(ctx&&!hasLoops())resetTransport()};
 // pausing mid-recording first ends that take, so it is kept
