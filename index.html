@@ -32,16 +32,19 @@ button:disabled{opacity:.4}
 .track .row{margin:8px 0 0}
 .track input[type=range]{flex:1}
 small{color:#888}
+.bars{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bars button{min-width:44px;padding:10px 0}
+.bars button.sel{background:#2a6}
 </style>
 </head>
 <body>
 <h1>Jammer</h1>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
-  <label>Bars<input id="bars" type="number" min="1" max="16" value="2"></label>
   <label>Beats/bar<input id="bpb" type="number" min="2" max="12" value="4"></label>
   <label>Latency ms<input id="lat" type="number" min="0" max="500" value="0"></label>
   <button id="click">Click on</button>
+  <button id="spk">Headphones</button>
 </div>
 <button id="start">Start</button>
 <div id="ui" style="display:none">
@@ -50,30 +53,36 @@ small{color:#888}
   <div class="row"><label style="flex:1">Trigger threshold<input id="thr" type="range" min="0.005" max="0.5" step="0.005" value="0.08"></label></div>
   <div id="beats"></div>
   <div id="tracks"></div>
-  <small>Use headphones, otherwise the click and loops trigger the mic. Tap a track to arm it: recording starts at the first sound and lasts one loop. Tempo locks once a loop exists; clear all to change it.</small>
+  <small>Use headphones, otherwise the click and loops trigger the mic. Tap a track to arm it: recording starts at the first sound. Tap again to stop, then pick how many bars loop. Tempo locks once a loop exists; clear all to change it.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
-for(const k of ['bpm','bars','bpb','lat','thr']) if(S[k]!=null) $(k).value=S[k];
-let clickOn=S.click!==false, ctx, node, master, t0, L, Lf, nextBeat, beatN, armed=-1;
+for(const k of ['bpm','bpb','lat','thr']) if(S[k]!=null) $(k).value=S[k];
+let clickOn=S.click!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom;
 const tracks=[];
-const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bars:$('bars').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,click:clickOn});
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,click:clickOn,spk});
 $('click').textContent=clickOn?'Click on':'Click off';
+// speaker mode: browser echo cancellation removes what the phone plays from the mic
+$('spk').textContent=spk?'Speaker (echo cancel)':'Headphones';
+$('spk').onclick=()=>{if(ctx)return alert('Choose before Start');spk=!spk;$('spk').textContent=spk?'Speaker (echo cancel)':'Headphones';save()};
 $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click on':'Click off';save()};
-// worklet: watches mic, on first sample above threshold records exactly one loop (with 20 ms pre-roll)
+// worklet: watches mic, from first sample above threshold (with 20 ms pre-roll) records until told to stop
 const WORKLET=`class R extends AudioWorkletProcessor{
-constructor(){super();this.pre=new Float32Array(Math.round(sampleRate*.02));this.pi=0;this.armed=false;this.rec=null;this.peak=0;this.n=0;
-this.port.onmessage=e=>{const d=e.data;if('thr'in d)this.thr=d.thr;if('arm'in d){this.armed=d.arm;this.len=d.len;this.rec=null}}}
-process(inp){const x=inp[0][0];if(!x)return true;const P=this.pre,pl=P.length;
-for(let i=0;i<x.length;i++){const s=x[i],a=Math.abs(s);if(a>this.peak)this.peak=a;
-if(this.armed&&!this.rec&&a>this.thr){this.rec=new Float32Array(this.len);for(let j=0;j<pl;j++)this.rec[j]=P[(this.pi+j)%pl];this.pos=pl;this.start=currentFrame+i-pl;this.port.postMessage({started:1})}
-if(this.rec){this.rec[this.pos++]=s;if(this.pos>=this.len){this.port.postMessage({rec:this.rec,start:this.start},[this.rec.buffer]);this.rec=null;this.armed=false}}
-P[this.pi]=s;this.pi=(this.pi+1)%pl}
-if(++this.n%8==0){this.port.postMessage({peak:this.peak,pos:this.rec?this.pos/this.len:-1});this.peak=0}return true}}
+constructor(){super();this.pre=new Float32Array(Math.round(sampleRate*.02));this.pi=0;this.armed=false;this.ch=null;this.peak=0;this.n=0;
+this.port.onmessage=e=>{const d=e.data;if('thr'in d)this.thr=d.thr;if('arm'in d){this.armed=d.arm;this.ch=null}
+if(d.stop&&this.ch){const n=this.ch.reduce((a,c)=>a+c.length,0),r=new Float32Array(n);let o=0;for(const c of this.ch){r.set(c,o);o+=c.length}
+this.port.postMessage({rec:r,start:this.start},[r.buffer]);this.ch=null;this.armed=false}}}
+process(inp){const x=inp[0][0];if(!x)return true;for(const s of x){const a=Math.abs(s);if(a>this.peak)this.peak=a}
+if(this.ch)this.ch.push(x.slice());
+else{const P=this.pre,pl=P.length;for(let i=0;i<x.length;i++){
+if(this.armed&&Math.abs(x[i])>this.thr){const p=new Float32Array(pl);for(let j=0;j<pl;j++)p[j]=P[(this.pi+j)%pl];
+this.ch=[p,x.slice(i)];this.start=currentFrame+i-pl;this.port.postMessage({started:this.start});break}
+P[this.pi]=x[i];this.pi=(this.pi+1)%pl}}
+if(++this.n%8==0){this.port.postMessage({peak:this.peak});this.peak=0}return true}}
 registerProcessor('rec',R)`;
-function geom(){const bpm=+$('bpm').value,bars=+$('bars').value,bpb=+$('bpb').value;L=bars*bpb*60/bpm;Lf=Math.round(L*ctx.sampleRate);return{bpm,bpb}}
-function hasLoops(){return tracks.some(t=>t.buf)||armed>=0}
-function lockTempo(){for(const k of ['bpm','bars','bpb'])$(k).disabled=hasLoops()}
+function geom(){const bpm=+$('bpm').value,bpb=+$('bpb').value;bar=bpb*60/bpm;return{bpm,bpb}}
+function hasLoops(){return tracks.some(t=>t.raw)||armed>=0}
+function lockTempo(){for(const k of ['bpm','bpb'])$(k).disabled=hasLoops()}
 function resetTransport(){const{bpb}=geom();t0=ctx.currentTime+.1;nextBeat=t0;beatN=0;
   $('beats').innerHTML='<div></div>'.repeat(bpb)}
 function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
@@ -82,33 +91,42 @@ function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
       g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.06)}
     setTimeout(()=>[...$('beats').children].forEach((d,i)=>d.classList.toggle('on',i==b)),Math.max(0,(t-ctx.currentTime)*1000));
     beatN++;nextBeat=t0+beatN*spb}}
-function play(t){if(t.src)t.src.stop();const s=ctx.createBufferSource();s.buffer=t.buf;s.loop=true;s.connect(t.gain);
-  const when=ctx.currentTime+.03;s.start(when,(((when-t0)%L)+L)%L);t.src=s}
-function draw(t){const el=t.el;el.className='track'+(t.i==armed?(t.recording?' rec':' armed'):t.buf?(t.muted?' mute':' play'):'');
-  el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(t.recording?'recording…':'waiting for sound'):t.buf?(t.muted?'muted':'playing'):'empty — tap to arm');
-  el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(t.i!=armed)el.querySelector('.prog').style.width=0;lockTempo()}
-function arm(i){const prev=armed;
-  if(armed==i){armed=-1;node.port.postMessage({arm:false})}
-  else{armed=i;tracks[i].recording=false;node.port.postMessage({arm:true,len:Lf,thr:+$('thr').value})}
+// loop = n bars from the bar line nearest the first sound; a pickup before that line wraps to the loop end
+function bake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),buf=ctx.createBuffer(1,Lt,sr),ch=buf.getChannelData(0);
+  for(let i=0;i<t.raw.length;i++){const r=t.off+i;if(r<Lt)ch[(r+Lt)%Lt]+=t.raw[i]}
+  if(t.src)t.src.stop();const s=ctx.createBufferSource(),L=Lt/sr;s.buffer=buf;s.loop=true;s.connect(t.gain);
+  const when=ctx.currentTime+.03;s.start(when,(((when-t0)%L)+L)%L);t.src=s;
+  t.el.querySelectorAll('.bars button').forEach((b,k)=>b.classList.toggle('sel',k+1==t.n))}
+function draw(t){const el=t.el,rec=t.i==armed&&recFrom!=null;el.className='track'+(t.i==armed?(rec?' rec':' armed'):t.raw?(t.muted?' mute':' play'):'');
+  el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(rec?'recording… tap to stop':'waiting for sound'):t.raw?(t.muted?'muted':`playing ${t.n} of ${t.total} bars`):'empty — tap to arm');
+  el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(!rec)el.querySelector('.prog').style.width=0;lockTempo()}
+function tap(i){const prev=armed;
+  if(armed==i&&recFrom!=null)return node.port.postMessage({stop:1});
+  if(armed>=0){armed=-1;node.port.postMessage({arm:false})}
+  if(prev!=i){armed=i;recFrom=null;node.port.postMessage({arm:true,thr:+$('thr').value})}
   if(prev>=0)draw(tracks[prev]);draw(tracks[i])}
 function onMsg({data:d}){
-  if('peak'in d){$('lvl').style.width=Math.min(100,d.peak*200)+'%';if(armed>=0&&d.pos>=0)tracks[armed].el.querySelector('.prog').style.width=d.pos*100+'%'}
-  if(d.started&&armed>=0){tracks[armed].recording=true;draw(tracks[armed])}
-  if(d.rec&&armed>=0){const t=tracks[armed],sr=ctx.sampleRate;
-    // place each sample at its loop phase so playback lands where it was played, minus round-trip latency
-    const start=d.start-Math.round(+$('lat').value*sr/1000),ph=(((start-Math.round(t0*sr))%Lf)+Lf)%Lf;
-    const buf=ctx.createBuffer(1,Lf,sr),ch=buf.getChannelData(0);for(let i=0;i<Lf;i++)ch[(ph+i)%Lf]=d.rec[i];
-    t.buf=buf;t.recording=false;armed=-1;play(t);draw(t)}}
+  if('peak'in d){$('lvl').style.width=Math.min(100,d.peak*200)+'%';
+    if(armed>=0&&recFrom!=null){const e=(ctx.currentTime-recFrom)/bar,el=tracks[armed].el;el.querySelector('.prog').style.width=(e%1)*100+'%';
+      el.querySelector('span').textContent=`Track ${armed+1}: recording bar ${Math.floor(e)+1}… tap to stop`}}
+  if('started'in d&&armed>=0){recFrom=d.started/ctx.sampleRate;draw(tracks[armed])}
+  if(d.rec&&armed>=0){const t=tracks[armed],sr=ctx.sampleRate,bf=bar*sr,t0f=t0*sr;
+    // shift by round-trip latency, then measure from the nearest bar line
+    const start=d.start-Math.round(+$('lat').value*sr/1000),line=t0f+Math.round((start-t0f)/bf)*bf;
+    t.raw=d.rec;t.off=Math.round(start-line);t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));
+    t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
+    t.el.querySelectorAll('.bars button').forEach((b,k)=>b.onclick=()=>{t.n=k+1;bake(t);draw(t)});
+    armed=-1;recFrom=null;bake(t);draw(t)}}
 function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<button class="main"><div class="prog"></div><span></span></button><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="mute">Mute</button><button class="clr">Clear</button></div>`;
+  el.innerHTML=`<button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="mute">Mute</button><button class="clr">Clear</button></div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false};t.gain.connect(master);tracks.push(t);
-  el.querySelector('.main').onclick=()=>arm(i);
+  el.querySelector('.main').onclick=()=>tap(i);
   // boost up to ×20; the master limiter keeps it from clipping
   el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value};
   el.querySelector('.mute').onclick=()=>{t.muted=!t.muted;t.gain.gain.value=t.muted?0:+el.querySelector('input').value;draw(t)};
-  el.querySelector('.clr').onclick=()=>{if(t.src)t.src.stop();t.src=t.buf=null;if(armed==i)arm(i);draw(t)};draw(t)}}
+  el.querySelector('.clr').onclick=()=>{if(t.src)t.src.stop();t.src=t.raw=null;el.querySelector('.bars').innerHTML='';if(armed==i)tap(i);draw(t)};draw(t)}}
 $('start').onclick=async()=>{
-  try{const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:spk,noiseSuppression:false,autoGainControl:false}});
     ctx=new AudioContext({latencyHint:'interactive'});
     // data: URL, not blob:, so it also loads when opened as file://
     await ctx.audioWorklet.addModule('data:text/javascript,'+encodeURIComponent(WORKLET));
@@ -119,7 +137,7 @@ $('start').onclick=async()=>{
     navigator.wakeLock?.request('screen').catch(()=>{});
     $('start').style.display='none';$('ui').style.display='';buildTracks();resetTransport();setInterval(scheduler,25)}
   catch(e){alert('Mic/audio error: '+e.message)}};
-for(const k of ['bpm','bars','bpb'])$(k).onchange=()=>{save();if(ctx&&!hasLoops())resetTransport()};
+for(const k of ['bpm','bpb'])$(k).onchange=()=>{save();if(ctx&&!hasLoops())resetTransport()};
 // suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
 $('stop').onclick=async()=>{const on=ctx.state=='running';await(on?ctx.suspend():ctx.resume());$('stop').textContent=on?'Play':'Stop';$('stop').style.background=on?'#2a6':'#a22'};
 $('lat').onchange=save;
