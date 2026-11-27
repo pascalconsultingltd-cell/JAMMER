@@ -49,23 +49,28 @@ small{color:#888}
 </div>
 <button id="start">Start</button>
 <div id="ui" style="display:none">
-  <button id="stop" style="width:100%;font-size:20px;padding:14px;margin-bottom:10px;background:#a22">Stop</button>
+  <button id="stop" style="width:100%;font-size:20px;padding:14px;margin-bottom:10px;background:#a22">Pause all</button>
   <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
   <div class="row"><label style="flex:1">Trigger threshold<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div>
   <div id="beats"></div>
   <div id="tracks"></div>
-  <small>Use headphones, otherwise the click and loops trigger the mic. Tap a track to arm it: recording starts at the first sound. Tap again to stop, then pick how many bars loop. Tempo locks once a loop exists; clear all to change it.</small>
+  <small>Use headphones or Speaker mode, otherwise the click and loops reach the mic. Tap a track to arm it: recording starts at the first sound. Tap again to stop, then pick how many bars loop. Tempo locks once a loop exists; clear all to change it.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let clickOn=S.click!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom;
+let clickOn=S.click!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, mic, pauseAfter;
 const tracks=[];
 const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,spk});
 $('click').textContent=clickOn?'Click on':'Click off';
 // speaker mode: browser echo cancellation removes what the phone plays from the mic
 $('spk').textContent=spk?'Speaker (echo cancel)':'Headphones';
-$('spk').onclick=()=>{if(ctx)return alert('Choose before Start');spk=!spk;$('spk').textContent=spk?'Speaker (echo cancel)':'Headphones';save()};
+$('spk').onclick=()=>{spk=!spk;$('spk').textContent=spk?'Speaker (echo cancel)':'Headphones';save();if(ctx)openMic().catch(e=>alert('Mic error: '+e.message))};
+// (re)open the mic with the current echo-cancel choice
+async function openMic(){mic?.mediaStream.getTracks().forEach(k=>k.stop());mic?.disconnect();
+  mic=ctx.createMediaStreamSource(await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:spk,noiseSuppression:false,autoGainControl:false}}));mic.connect(node)}
+// suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
+async function run(on){await(on?ctx.resume():ctx.suspend());$('stop').textContent=on?'Pause all':'Play all';$('stop').style.background=on?'#a22':'#2a6'}
 $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click on':'Click off';save()};
 // worklet: watches mic, from first sample above threshold (with 20 ms pre-roll) records until told to stop
 const WORKLET=`class R extends AudioWorkletProcessor{
@@ -101,7 +106,7 @@ function bake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),buf=ctx.creat
 function draw(t){const el=t.el,rec=t.i==armed&&recFrom!=null;el.className='track'+(t.i==armed?(rec?' rec':' armed'):t.raw?(t.muted?' mute':' play'):'');
   el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(rec?'recording… tap to stop':'waiting for sound'):t.raw?(t.muted?'muted':`playing ${t.n} of ${t.total} bars`):'empty — tap to arm');
   el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(!rec)el.querySelector('.prog').style.width=0;lockTempo()}
-function tap(i){const prev=armed;
+function tap(i){const prev=armed;if(ctx.state!='running')run(true);
   if(armed==i&&recFrom!=null)return node.port.postMessage({stop:1});
   if(armed>=0){armed=-1;node.port.postMessage({arm:false})}
   if(prev!=i){armed=i;recFrom=null;node.port.postMessage({arm:true,thr:+$('thr').value})}
@@ -117,7 +122,7 @@ function onMsg({data:d}){
     t.raw=d.rec;t.off=Math.round(start-line);t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));
     t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
     t.el.querySelectorAll('.bars button').forEach((b,k)=>b.onclick=()=>{t.n=k+1;bake(t);draw(t)});
-    armed=-1;recFrom=null;bake(t);draw(t)}}
+    armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
 function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
   el.innerHTML=`<button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="mute">Mute</button><button class="clr">Clear</button></div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false};t.gain.connect(master);tracks.push(t);
@@ -127,20 +132,19 @@ function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div
   el.querySelector('.mute').onclick=()=>{t.muted=!t.muted;t.gain.gain.value=t.muted?0:+el.querySelector('input').value;draw(t)};
   el.querySelector('.clr').onclick=()=>{if(t.src)t.src.stop();t.src=t.raw=null;el.querySelector('.bars').innerHTML='';if(armed==i)tap(i);draw(t)};draw(t)}}
 $('start').onclick=async()=>{
-  try{const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:spk,noiseSuppression:false,autoGainControl:false}});
-    ctx=new AudioContext({latencyHint:'interactive'});
+  try{ctx=new AudioContext({latencyHint:'interactive'});
     // data: URL, not blob:, so it also loads when opened as file://
     await ctx.audioWorklet.addModule('data:text/javascript,'+encodeURIComponent(WORKLET));
     node=new AudioWorkletNode(ctx,'rec',{numberOfOutputs:0});node.port.onmessage=onMsg;node.port.postMessage({thr:+$('thr').value});
-    ctx.createMediaStreamSource(stream).connect(node);
+    await openMic();
     master=ctx.createDynamicsCompressor();master.threshold.value=-6;master.knee.value=0;master.ratio.value=20;master.attack.value=.002;master.release.value=.1;master.connect(ctx.destination);
     if(!S.lat){$('lat').value=Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+20;save()}
     navigator.wakeLock?.request('screen').catch(()=>{});
     $('start').style.display='none';$('ui').style.display='';buildTracks();resetTransport();setInterval(scheduler,25)}
   catch(e){alert('Mic/audio error: '+e.message)}};
 for(const k of ['bpm','bpb'])$(k).onchange=()=>{save();if(ctx&&!hasLoops())resetTransport()};
-// suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
-$('stop').onclick=async()=>{const on=ctx.state=='running';await(on?ctx.suspend():ctx.resume());$('stop').textContent=on?'Play':'Stop';$('stop').style.background=on?'#2a6':'#a22'};
+// pausing mid-recording first ends that take, so it is kept
+$('stop').onclick=()=>{if(ctx.state!='running')return run(true);if(armed>=0&&recFrom!=null){pauseAfter=true;node.port.postMessage({stop:1})}else run(false)};
 $('lat').onchange=$('cvol').onchange=save;
 $('thr').oninput=()=>{save();$('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';node?.port.postMessage({thr:+$('thr').value})};
 $('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';
