@@ -45,22 +45,23 @@ small{color:#888}
   <label>Latency ms<input id="lat" type="number" min="0" max="500" value="0"></label>
   <button id="click">Click on</button>
   <button id="spk">Headphones</button>
+  <label style="flex:1;min-width:120px">Click volume<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label>
 </div>
 <button id="start">Start</button>
 <div id="ui" style="display:none">
   <button id="stop" style="width:100%;font-size:20px;padding:14px;margin-bottom:10px;background:#a22">Stop</button>
   <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
-  <div class="row"><label style="flex:1">Trigger threshold<input id="thr" type="range" min="0.005" max="0.5" step="0.005" value="0.08"></label></div>
+  <div class="row"><label style="flex:1">Trigger threshold<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div>
   <div id="beats"></div>
   <div id="tracks"></div>
   <small>Use headphones, otherwise the click and loops trigger the mic. Tap a track to arm it: recording starts at the first sound. Tap again to stop, then pick how many bars loop. Tempo locks once a loop exists; clear all to change it.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
-for(const k of ['bpm','bpb','lat','thr']) if(S[k]!=null) $(k).value=S[k];
+for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
 let clickOn=S.click!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom;
 const tracks=[];
-const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,click:clickOn,spk});
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,spk});
 $('click').textContent=clickOn?'Click on':'Click off';
 // speaker mode: browser echo cancellation removes what the phone plays from the mic
 $('spk').textContent=spk?'Speaker (echo cancel)':'Headphones';
@@ -88,7 +89,7 @@ function resetTransport(){const{bpb}=geom();t0=ctx.currentTime+.1;nextBeat=t0;be
 function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
   while(nextBeat<ctx.currentTime+.12){const b=beatN%bpb,t=nextBeat;
     if(clickOn){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=b?1000:1600;
-      g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.06)}
+      g.gain.setValueAtTime(+$('cvol').value*(b?.6:1)+1e-4,t);g.gain.exponentialRampToValueAtTime(1e-5,t+.05);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.06)}
     setTimeout(()=>[...$('beats').children].forEach((d,i)=>d.classList.toggle('on',i==b)),Math.max(0,(t-ctx.currentTime)*1000));
     beatN++;nextBeat=t0+beatN*spb}}
 // loop = n bars from the bar line nearest the first sound; a pickup before that line wraps to the loop end
@@ -106,7 +107,7 @@ function tap(i){const prev=armed;
   if(prev!=i){armed=i;recFrom=null;node.port.postMessage({arm:true,thr:+$('thr').value})}
   if(prev>=0)draw(tracks[prev]);draw(tracks[i])}
 function onMsg({data:d}){
-  if('peak'in d){$('lvl').style.width=Math.min(100,d.peak*200)+'%';
+  if('peak'in d){$('lvl').style.width=Math.min(100,d.peak*100)+'%';
     if(armed>=0&&recFrom!=null){const e=(ctx.currentTime-recFrom)/bar,el=tracks[armed].el;el.querySelector('.prog').style.width=(e%1)*100+'%';
       el.querySelector('span').textContent=`Track ${armed+1}: recording bar ${Math.floor(e)+1}… tap to stop`}}
   if('started'in d&&armed>=0){recFrom=d.started/ctx.sampleRate;draw(tracks[armed])}
@@ -140,9 +141,9 @@ $('start').onclick=async()=>{
 for(const k of ['bpm','bpb'])$(k).onchange=()=>{save();if(ctx&&!hasLoops())resetTransport()};
 // suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
 $('stop').onclick=async()=>{const on=ctx.state=='running';await(on?ctx.suspend():ctx.resume());$('stop').textContent=on?'Play':'Stop';$('stop').style.background=on?'#2a6':'#a22'};
-$('lat').onchange=save;
-$('thr').oninput=()=>{save();$('thrMark').style.left=Math.min(100,$('thr').value*200)+'%';node?.port.postMessage({thr:+$('thr').value})};
-$('thrMark').style.left=Math.min(100,$('thr').value*200)+'%';
+$('lat').onchange=$('cvol').onchange=save;
+$('thr').oninput=()=>{save();$('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';node?.port.postMessage({thr:+$('thr').value})};
+$('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.wakeLock?.request('screen').catch(()=>{})});
 </script>
 </body>
