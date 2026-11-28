@@ -56,7 +56,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v27</div>
+<div id="ver">v28</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -303,9 +303,9 @@ function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div
   el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value;autosave()};
   el.querySelector('.mute').onclick=()=>setMute(t,!t.muted);
   el.querySelector('.shf').onclick=()=>openEd(t);
-  // hold a pad: the current beat (or bar 1) loops; release: the track is back where the song is
-  el.querySelectorAll('.rpt').forEach(rp=>{rp.onpointerdown=e=>{if(!t.src)return;rp.setPointerCapture(e.pointerId);t.hold=rp;rp.classList.add('on');playSrc(t,t.src.buffer,rp.dataset.h)};
-    rp.onpointerup=rp.onpointercancel=()=>{rp.classList.remove('on');if(t.hold!=rp)return;t.hold=null;if(t.src)playSrc(t,t.src.buffer)};rp.oncontextmenu=e=>e.preventDefault()});
+  // hold a pad: the current beat (or bar 1) loops, heard even if the track is muted; release: back where the song is, muted again
+  el.querySelectorAll('.rpt').forEach(rp=>{rp.onpointerdown=e=>{if(!t.src)return;rp.setPointerCapture(e.pointerId);t.hold=rp;rp.classList.add('on');t.gain.gain.value=+el.querySelector('input').value;playSrc(t,t.src.buffer,rp.dataset.h)};
+    rp.onpointerup=rp.onpointercancel=()=>{rp.classList.remove('on');if(t.hold!=rp)return;t.hold=null;if(t.muted)t.gain.gain.value=0;if(t.src)playSrc(t,t.src.buffer)};rp.oncontextmenu=e=>e.preventDefault()});
   el.querySelector('.clr').onclick=()=>{if(ed==t)$('edx').click();if(t.src)t.src.stop();t.src=t.raw=null;el.querySelector('.bars').innerHTML='';if(armed==i)tap(i);draw(t)};draw(t)}}
 $('start').onclick=async()=>{
   try{ctx=new AudioContext({latencyHint:'interactive'});
