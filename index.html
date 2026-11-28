@@ -44,12 +44,13 @@ small{color:#888;font-size:11px}
 .bars:empty{display:none}
 .bars button{min-width:0;padding:6px 0;font-size:11px;border-radius:3px}
 .bars button.sel{background:#2a6}
+.cmp.on{background:#2a6}
 #ed{position:fixed;left:0;right:0;bottom:0;background:#1c1c1c;border-top:2px solid #444;padding:6px}
 #edc{width:100%;height:130px;background:#000;border-radius:4px;touch-action:none;display:block;margin-bottom:5px}
 </style>
 </head>
 <body>
-<div id="ver">v13</div>
+<div id="ver">v14</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -156,6 +157,7 @@ function draw(t){const el=t.el,rec=t.i==armed&&recFrom!=null;el.className='track
   el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(rec?'recording… tap to stop':'waiting for sound'):t.raw?(t.muted?'muted':`playing ${t.n} of ${t.total} bars`):'tap to arm');
   el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(!rec)el.querySelector('.prog').style.width=0;lockTempo();
   $('muteall').textContent=tracks.some(k=>k.raw&&!k.muted)?'Mute all':'Unmute all';if(tracks.length==N)autosave()}
+function setComp(t,on){t.comp=on;t.gain.disconnect();t.gain.connect(on?t.cmp:master);t.el.querySelector('.cmp').classList.toggle('on',on);autosave()}
 function setMute(t,m){t.muted=m;t.gain.gain.value=m?0:+t.el.querySelector('input').value;draw(t)}
 function setBars(t){t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
   t.el.querySelectorAll('.bars button').forEach((b,k)=>b.onclick=()=>{t.n=k+1;bake(t);draw(t)})}
@@ -172,7 +174,7 @@ $('savesong').onclick=async()=>{if(!tracks.some(t=>t.raw))return alert('Nothing 
 $('songs').onchange=async()=>{const name=$('songs').value;if(!name)return;
   if(tracks.some(t=>t.raw)&&!confirm(`Load "${name}"? The current song is replaced.`))return listSongs('');
   loadSong(await idb('readonly',s=>s.get(name)))};
-function snap(){return{bpm:+$('bpm').value,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,off:t.off,shift:t.shift,n:t.n,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted})}}
+function snap(){return{bpm:+$('bpm').value,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,off:t.off,shift:t.shift,n:t.n,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted,comp:t.comp})}}
 // the current jam is kept under a reserved name after every change, and restored on Start after a refresh
 let autoT;const AUTO='(current jam)';function autosave(){clearTimeout(autoT);autoT=setTimeout(()=>idb('readwrite',s=>s.put(snap(),AUTO)),500)}
 function loadSong(d){if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
@@ -180,12 +182,12 @@ function loadSong(d){if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate
   $('bpm').value=d.bpm;$('bpb').value=d.bpb;save();resetTransport();song=t0;
   tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
     inp.value=k?k.vol:1;t.el.querySelector('.bv').textContent='×'+inp.value;
-    if(k){Object.assign(t,{raw:k.raw,off:k.off,shift:k.shift||0,n:k.n,total:k.total,line:song});setBars(t);bake(t)}setMute(t,!!k?.muted)})}
+    if(k){Object.assign(t,{raw:k.raw,off:k.off,shift:k.shift||0,n:k.n,total:k.total,line:song});setBars(t);bake(t)}setMute(t,!!k?.muted);setComp(t,!!k?.comp)})}
 // new song: empty all tracks and unlock the tempo; saved songs are kept
 $('newsong').onclick=()=>{if(tracks.some(t=>t.raw)&&!confirm('Start a new song? Unsaved tracks are lost.'))return;
   if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}if(ed)$('edx').click();
   tracks.forEach(t=>{const inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
-    inp.value=1;t.el.querySelector('.bv').textContent='×1';setMute(t,false)});
+    inp.value=1;t.el.querySelector('.bv').textContent='×1';setMute(t,false);setComp(t,false)});
   song=null;$('songs').value='';if(ctx.state!='running')run(true);resetTransport()};
 $('delsong').onclick=async()=>{const name=$('songs').value;if(!name)return alert('Pick a song in the list first');
   if(confirm(`Delete "${name}" for good?`)){await idb('readwrite',s=>s.delete(name));listSongs('')}};
@@ -208,8 +210,12 @@ function onMsg({data:d}){
     setBars(t);
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
 function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<div class="row"><button class="main"><div class="prog"></div><span></span></button><button class="shf">Move</button><button class="mute">Mute</button><button class="clr">Clear</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div>`;
-  $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false};t.gain.connect(master);tracks.push(t);
+  el.innerHTML=`<div class="row"><button class="main"><div class="prog"></div><span></span></button><button class="shf">Move</button><button class="mute">Mute</button><button class="clr">Clear</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="cmp">Comp</button></div>`;
+  $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false,comp:false};t.gain.connect(master);tracks.push(t);
+  // compressor: -24 dB threshold, 4:1, then ×2 make-up so the take sounds louder and more even
+  t.cmp=ctx.createDynamicsCompressor();t.cmp.threshold.value=-24;t.cmp.knee.value=6;t.cmp.ratio.value=4;t.cmp.attack.value=.005;t.cmp.release.value=.15;
+  t.mk=ctx.createGain();t.mk.gain.value=2;t.cmp.connect(t.mk).connect(master);
+  el.querySelector('.cmp').onclick=()=>setComp(t,!t.comp);
   el.querySelector('.main').onclick=()=>tap(i);
   // boost up to ×20; the master limiter keeps it from clipping
   el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value;autosave()};
