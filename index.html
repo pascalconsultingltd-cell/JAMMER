@@ -6,8 +6,8 @@
 <title>Jammer</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;font:14px system-ui,sans-serif;background:#111;color:#eee;padding:14px 6px 6px;user-select:none}
-#ver{position:fixed;top:1px;right:6px;font-size:10px;color:#888}
+body{margin:0;font:14px system-ui,sans-serif;background:#111;color:#eee;padding:22px 6px 6px;user-select:none}
+#ver{position:fixed;top:2px;right:6px;font-size:15px;font-weight:bold;color:#fc3}
 .row{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:5px}
 label{font-size:11px;color:#aaa;display:flex;flex-direction:column;gap:1px}
 input[type=number]{width:52px;font-size:15px;padding:3px 4px;background:#222;color:#eee;border:1px solid #444;border-radius:5px}
@@ -45,7 +45,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v10</div>
+<div id="ver">v11</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -61,6 +61,7 @@ small{color:#888;font-size:11px}
     <button id="stop" class="big" style="background:#a22">Pause all</button>
     <button id="muteall" class="big">Mute all</button>
     <button id="savesong" class="big">Save</button>
+    <button id="newsong" class="big">New</button>
   </div>
   <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button></div>
   <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
@@ -171,6 +172,12 @@ function loadSong(d){if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate
   tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
     inp.value=k?k.vol:1;t.el.querySelector('.bv').textContent='×'+inp.value;
     if(k){Object.assign(t,{raw:k.raw,off:k.off,shift:k.shift||0,n:k.n,total:k.total,line:song});setBars(t);bake(t)}setMute(t,!!k?.muted)})}
+// new song: empty all tracks and unlock the tempo; saved songs are kept
+$('newsong').onclick=()=>{if(tracks.some(t=>t.raw)&&!confirm('Start a new song? Unsaved tracks are lost.'))return;
+  if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}if(ed)$('edx').click();
+  tracks.forEach(t=>{const inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
+    inp.value=1;t.el.querySelector('.bv').textContent='×1';setMute(t,false)});
+  song=null;$('songs').value='';if(ctx.state!='running')run(true);resetTransport()};
 $('delsong').onclick=async()=>{const name=$('songs').value;if(!name)return alert('Pick a song in the list first');
   if(confirm(`Delete "${name}" for good?`)){await idb('readwrite',s=>s.delete(name));listSongs('')}};
 function tap(i){const prev=armed;if(ctx.state!='running')run(true);
