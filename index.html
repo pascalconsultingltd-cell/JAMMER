@@ -53,14 +53,14 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v23</div>
+<div id="ver">v24</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
   <label>Lat ms<input id="lat" type="number" min="0" max="500" value="0"></label>
   <button id="sync">Sync test</button>
   <button id="click">Click on</button>
-  <button id="snap">Sync 1st beat on</button>
+  <button id="snap">Sync 1st beat off</button>
   <button id="mode">Trigger: 8-beat count-in</button>
   <button id="spk">Headphones</button>
   <label style="flex:1;min-width:90px">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label>
@@ -85,10 +85,12 @@ small{color:#888;font-size:11px}
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
+// defaults: headphones, sync 1st beat off, 8-beat count-in. Applied once over settings saved before v24.
+if(S.v!=24){if(S.spk&&S.lat!=null){const l=S.lat;S.lat=S.latO;S.latO=l}S.spk=false;S.snap=false;S.bar=true;S.v=24}
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let latO=S.latO, clickOn=S.click!==false, snapOn=S.snap!==false, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
+let latO=S.latO, clickOn=S.click!==false, snapOn=!!S.snap, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
 const tracks=[];
-const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO});
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO,v:24});
 $('click').textContent=clickOn?'Click on':'Click off';
 // speaker mode: the worklet subtracts what the page plays from the mic; switching it on recalibrates
 $('spk').textContent=spk?'Speaker':'Headphones';
@@ -200,8 +202,8 @@ function loadTrack(t,k){if(armed==t.i){armed=-1;recFrom=null;node.port.postMessa
   if(!tracks.some(x=>x.raw&&x!=t)){$('bpm').value=k.bpm;$('bpb').value=k.bpb;save();resetTransport();song=t0}
   else if(k.bpm!=+$('bpm').value||k.bpb!=+$('bpb').value)alert(`Saved at ${k.bpm} bpm, ${k.bpb} beats; this song is ${$('bpm').value} bpm, ${$('bpb').value} beats: timing will not match`);
   if(k.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
-  const inp=t.el.querySelector('input');Object.assign(t,{raw:k.raw,dc:2,off:k.off,pre:k.pre||Math.round(k.sr*.02),shift:k.shift||0,n:k.n,total:k.total,line:song});
-  if(k.dc!=2)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/k.bpm*ctx.sampleRate,k.bpb);inp.value=k.vol;t.el.querySelector('.bv').textContent='×'+k.vol;
+  const inp=t.el.querySelector('input');Object.assign(t,{raw:k.raw,dc:spk?2:k.dc,off:k.off,pre:k.pre||Math.round(k.sr*.02),shift:k.shift||0,n:k.n,total:k.total,line:song});
+  if(k.dc!=2&&spk)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/k.bpm*ctx.sampleRate,k.bpb);inp.value=k.vol;t.el.querySelector('.bv').textContent='×'+k.vol;
   setBars(t);bake(t);setComp(t,!!k.comp);setMute(t,false)}
 // click removal on a finished take: a click sits at the same spot in every beat while the playing changes, so the
 // per-sample median over beats is the click. One group per beat position when each has 3+ whole beats, else beat 1 /
@@ -240,8 +242,8 @@ function loadSong(d){if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate
   $('bpm').value=d.bpm;$('bpb').value=d.bpb;save();resetTransport();song=t0;
   tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
     inp.value=k?k.vol:1;t.el.querySelector('.bv').textContent='×'+inp.value;
-    if(k){Object.assign(t,{raw:k.raw,dc:2,off:k.off,pre:k.pre||Math.round(d.sr*.02),shift:k.shift||0,n:k.n,total:k.total,line:song});
-      if(k.dc!=2)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/d.bpm*ctx.sampleRate,d.bpb);setBars(t);bake(t)}setMute(t,!!k?.muted);setComp(t,!!k?.comp)})}
+    if(k){Object.assign(t,{raw:k.raw,dc:spk?2:k.dc,off:k.off,pre:k.pre||Math.round(d.sr*.02),shift:k.shift||0,n:k.n,total:k.total,line:song});
+      if(k.dc!=2&&spk)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/d.bpm*ctx.sampleRate,d.bpb);setBars(t);bake(t)}setMute(t,!!k?.muted);setComp(t,!!k?.comp)})}
 // new song: empty all tracks and unlock the tempo; saved songs are kept
 $('newsong').onclick=()=>{if(tracks.some(t=>t.raw)&&!confirm('Start a new song? Unsaved tracks are lost.'))return;
   if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}if(ed)$('edx').click();
