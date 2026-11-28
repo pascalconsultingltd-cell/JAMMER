@@ -53,7 +53,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v22</div>
+<div id="ver">v23</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -81,18 +81,19 @@ small{color:#888;font-size:11px}
   <div id="lib" style="display:none"><div class="row"><b id="libT" style="flex:1"></b><button id="libX">Cancel</button></div><div id="libL"></div></div>
   <div id="ed" style="display:none"><div class="row"><b id="edT" style="flex:1"></b><small id="edS"></small></div><canvas id="edc"></canvas>
     <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Sync 1st beat</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
-  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
+  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Headphones mode records the mic untouched: run Sync test once with them on. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let clickOn=S.click!==false, snapOn=S.snap!==false, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
+let latO=S.latO, clickOn=S.click!==false, snapOn=S.snap!==false, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
 const tracks=[];
-const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk});
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO});
 $('click').textContent=clickOn?'Click on':'Click off';
 // speaker mode: the worklet subtracts what the page plays from the mic; switching it on recalibrates
 $('spk').textContent=spk?'Speaker':'Headphones';
-$('spk').onclick=()=>{spk=!spk;$('spk').textContent=spk?'Speaker':'Headphones';save();if(ctx){node.port.postMessage({aec:spk});if(spk)calibrate()}};
+// each mode keeps its own Lat ms: latO holds the other mode's value and is swapped in on a switch
+$('spk').onclick=()=>{spk=!spk;$('spk').textContent=spk?'Speaker':'Headphones';const cur=$('lat').value;if(latO!=null)$('lat').value=latO;latO=cur;save();if(ctx){node.port.postMessage({aec:spk});if(spk)calibrate()}};
 // noise burst through the speaker; cross-correlation with what was sent gives the speaker-to-mic delay
 async function calibrate(){const sr=ctx.sampleRate,n=Math.round(sr*1.2),b=ctx.createBuffer(1,Math.round(sr*.5),sr),c=b.getChannelData(0);
   for(let i=0,a=0;i<c.length;i++){a=a*.75+(Math.random()*2-1)*.25;c[i]=a*1.5}
@@ -269,7 +270,8 @@ function onMsg({data:d}){
   if(d.rec&&armed>=0){const t=tracks[armed],sr=ctx.sampleRate,bf=bar*sr,t0f=t0*sr;
     // shift by round-trip latency, then measure from the nearest bar line
     const start=d.start-Math.round(+$('lat').value*sr/1000),line=t0f+Math.round((start-t0f)/bf)*bf;
-    if(clickOn)declick(d.rec,start,t0f,bf/+$('bpb').value,+$('bpb').value);
+    // with headphones the mic never hears the click, so the take is left exactly as recorded
+    if(clickOn&&spk)declick(d.rec,start,t0f,bf/+$('bpb').value,+$('bpb').value);
     if(!tracks.some(k=>k.raw))song=line/sr;t.raw=d.rec;t.dc=2;t.pre=d.trig;t.shift=0;t.off=Math.round(start-line);t.line=song;t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));if(snapOn&&t.pre>=0)snapTake(t);
     setBars(t);
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
