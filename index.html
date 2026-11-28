@@ -53,7 +53,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v18</div>
+<div id="ver">v20</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -61,7 +61,7 @@ small{color:#888;font-size:11px}
   <button id="sync">Sync test</button>
   <button id="click">Click on</button>
   <button id="snap">Sync 1st beat on</button>
-  <button id="mode">Start: sound</button>
+  <button id="mode">Trigger: 8-beat count-in</button>
   <button id="spk">Headphones</button>
   <label style="flex:1;min-width:90px">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label>
 </div>
@@ -74,19 +74,19 @@ small{color:#888;font-size:11px}
     <button id="newsong" class="big">New</button>
   </div>
   <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button></div>
-  <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
-  <div class="row"><label style="flex:1" id="thrL">▲ Trigger threshold — sounds louder than this start recording<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div>
+  <div id="trig"><div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
+  <div class="row"><label style="flex:1" id="thrL">▲ Trigger threshold — sounds louder than this start recording<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div></div>
   <div id="beats"></div>
   <div id="tracks"></div>
   <div id="lib" style="display:none"><div class="row"><b id="libT" style="flex:1"></b><button id="libX">Cancel</button></div><div id="libL"></div></div>
   <div id="ed" style="display:none"><div class="row"><b id="edT" style="flex:1"></b><small id="edS"></small></div><canvas id="edc"></canvas>
     <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Sync 1st beat</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
-  <small>Tap a track to arm. Start: sound records from your first note; Start: bar 1 counts in 8 beats then records from bar 1. Tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
+  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let clickOn=S.click!==false, snapOn=S.snap!==false, barMode=!!S.bar, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, song, onsets, out, calDone, pauseAfter;
+let clickOn=S.click!==false, snapOn=S.snap!==false, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, song, onsets, out, calDone, pauseAfter;
 const tracks=[];
 const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk});
 $('click').textContent=clickOn?'Click on':'Click off';
@@ -104,7 +104,7 @@ async function calibrate(){const sr=ctx.sampleRate,n=Math.round(sr*1.2),b=ctx.cr
   const ok=best>8*sum/cnt;best=0;let D=bl*q;for(let l=Math.max(0,D-q);l<=D+q;l++){const v=corr(calm,calr,l);if(v>best){best=v;bl=l}}
   $('spk').textContent='Speaker';if(!ok)return alert('Calibration failed: turn the phone volume up, keep quiet, then switch Speaker off and on');
   // filter window starts 64 samples before the measured delay; round-trip delay is also the latency to compensate
-  node.port.postMessage({D:Math.max(0,bl-64),tpl:1});$('lat').value=Math.round(bl/sr*1000);save()}
+  node.port.postMessage({D:Math.max(0,bl-64),tpl:1});$('lat').value=Math.round(bl/sr*1000);save();sendCo()}
 // suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
 async function run(on){await(on?ctx.resume():ctx.suspend());$('stop').textContent=on?'Pause all':'Play all';$('stop').style.background=on?'#a22':'#2a6'}
 // sync 1st beat: rotate a take so where its first note really starts lands on beat 1
@@ -117,7 +117,7 @@ function attack(t){const sr=ctx.sampleRate,R=t.raw,p=t.pre,ms=Math.round(sr/1000
   let i=p;while(i>ms&&pk(i-ms,i)>lvl)i-=ms;return i}
 function snapTake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),o=t.off+attack(t);let v=(((-o)%Lt)+Lt)%Lt;if(v>Lt/2)v-=Lt;t.shift=v}
 // start mode: on first sound, or on bar 1 after an 8-beat count-in (no threshold decides the start)
-const modeLbl=()=>$('mode').textContent=barMode?'Start: bar 1':'Start: sound';modeLbl();
+const modeLbl=()=>{$('mode').textContent=barMode?'Trigger: 8-beat count-in':'Trigger: sound';$('trig').style.display=barMode?'none':''};modeLbl();
 $('mode').onclick=()=>{if(armed>=0)return alert('Stop the armed track first');barMode=!barMode;modeLbl();save()};
 $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click on':'Click off';save();node?.port.postMessage({tpl:1})};
 // worklet: input 0 mic, input 1 what the page plays. In speaker mode a 512-tap NLMS filter learns the
@@ -128,16 +128,16 @@ $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click o
 // Gate: while not recording it learns the leak peak in each 1/16-beat slot of the bar (each measured slot halves per bar,
 // unmeasured slots keep their value; a new grid starts every slot at the loudest known leak);
 // a sound must be twice that leak to trigger, so whatever leaks of the click never starts a take.
-// Click removal: while nobody plays, it averages what the mic hears in the 150 ms after each click (beat 1 and other
+// Click removal: while nobody plays, it averages what the mic hears in the 200 ms from beat + latency - 50 ms (beat 1 and other
 // beats apart), then subtracts that exact sound at every beat, so takes hold no click to double the live one.
-// A window is skipped for learning only when the mic is over twice the learned click: someone is playing.
+// A window is skipped for learning only when the mic is over 3x the learned click: someone is playing.
 const WORKLET=`class R extends AudioWorkletProcessor{
 constructor(){super();this.pre=new Float32Array(Math.round(sampleRate*.15));this.pi=0;this.armed=false;this.ch=null;this.peak=0;this.n=0;
 this.ref=new Float32Array(65536);this.rp=0;this.w=new Float32Array(512);this.D=0;this.aec=false;this.y=new Float32Array(128);this.cal=null;
 const nf=f=>{const w=2*Math.PI*f/sampleRate,al=Math.sin(w)/2.8,c=-2*Math.cos(w),a0=1+al;return{b0:1/a0,b1:c/a0,b2:1/a0,a1:c/a0,a2:(1-al)/a0,z1:0,z2:0}};
-this.nt=[1000,1600,2000,3200].map(nf);this.dt=new Float32Array(128);this.th=new Float32Array(128);this.cx=new Float32Array(128);this.g=null;
+this.nt=[1000,1600,2000,3200].map(nf);this.dt=new Float32Array(128);this.th=new Float32Array(128);this.cx=new Float32Array(128);this.g=null;this.co=0;
 this.port.onmessage=e=>{const d=e.data;if('thr'in d)this.thr=d.thr;if('arm'in d){this.armed=d.arm;this.ch=null;this.at=d.at||0}
-if(d.grid||d.tpl){const L=this.g?Math.min(Math.round(sampleRate*.15),this.g.spb|0):0;this.Lc=d.grid?Math.min(Math.round(sampleRate*.15),d.grid.spb|0):L;this.T=[new Float32Array(this.Lc),new Float32Array(this.Lc)];this.W=new Float32Array(this.Lc);this.cnt=[0,0];this.tm=[0,0];this.wk=-1}
+if('co'in d)this.co=d.co;if(d.grid||d.tpl){const L=this.g?Math.min(Math.round(sampleRate*.2),this.g.spb|0):0;this.Lc=d.grid?Math.min(Math.round(sampleRate*.2),d.grid.spb|0):L;this.T=[new Float32Array(this.Lc),new Float32Array(this.Lc)];this.W=new Float32Array(this.Lc);this.cnt=[0,0];this.tm=[0,0];this.wk=-1}
 if(d.grid){const m=this.env?Math.max(...this.env):0;this.g=d.grid;this.env=new Float32Array(d.grid.nb).fill(m);this.cur=new Float32Array(d.grid.nb).fill(-1);this.lb=-1}if('aec'in d)this.aec=d.aec;if('tap'in d){this.tap=d.tap;this.last=0}if('D'in d){this.D=d.D;this.w.fill(0)}if(d.cal)this.cal={m:new Float32Array(d.cal),r:new Float32Array(d.cal),i:0};
 if(d.stop&&this.ch){const n=this.ch.reduce((a,c)=>a+c.length,0),r=new Float32Array(n);let o=0;for(const c of this.ch){r.set(c,o);o+=c.length}
 this.port.postMessage({rec:r,start:this.start,trig:this.trig},[r.buffer]);this.ch=null;this.armed=false}}}
@@ -150,8 +150,8 @@ for(let i=0;i<x.length;i++){const p=this.rp+i-this.D;let s=0,n=0;for(let k=0;k<M
 const e=x[i]-s;y[i]=e;if(learn&&n>1e-4){const g=.2*e/(n+1e-3);for(let k=0;k<M;k++)w[k]+=g*R[(p-k)&mk]}}
 x=y.subarray(0,x.length)}
 this.rp=(this.rp+r.length)&mk}
-const g=this.g;if(g&&this.T){const cx=this.cx,Lc=this.Lc;for(let i=0;i<x.length;i++){const ph=((((currentFrame+i-g.t0)%g.bar)+g.bar)%g.bar),bi=ph/g.spb|0,pb=(ph-bi*g.spb)|0,k=bi?1:0,v=x[i];cx[i]=v;
-if(pb<Lc){if(pb==0){this.wk=k;this.loud=false}const T=this.T[k],ready=this.cnt[k]>=2;if(ready)cx[i]=v-T[pb];if(this.cnt[k]&&Math.abs(v)>2*this.tm[k]+this.thr)this.loud=true;this.W[pb]=v;
+const g=this.g;if(g&&this.T){const cx=this.cx,Lc=this.Lc;for(let i=0;i<x.length;i++){const ph=((((currentFrame+i-g.t0-this.co)%g.bar)+g.bar)%g.bar),bi=ph/g.spb|0,pb=(ph-bi*g.spb)|0,k=bi?1:0,v=x[i];cx[i]=v;
+if(pb<Lc){if(pb==0){this.wk=k;this.loud=false}const T=this.T[k],ready=this.cnt[k]>=2;if(ready)cx[i]=v-T[pb];if(this.cnt[k]&&Math.abs(v)>3*this.tm[k]+this.thr)this.loud=true;this.W[pb]=v;
 if(pb==Lc-1&&this.wk==k&&!this.loud&&!this.ch&&!this.tap){const W=this.W,a=Math.max(.2,1/(this.cnt[k]+1));let mx=0;for(let j=0;j<Lc;j++){T[j]+=a*(W[j]-T[j]);mx=Math.max(mx,Math.abs(T[j]))}this.tm[k]=mx;this.cnt[k]++}}}x=cx.subarray(0,x.length)}
 const dt=this.dt,th=this.th;for(let i=0;i<x.length;i++){let v=x[i];for(const q of this.nt){const o=q.b0*v+q.z1;q.z1=q.b1*v-q.a1*o+q.z2;q.z2=q.b2*v-q.a2*o;v=o}dt[i]=v;const a=Math.abs(v);if(a>this.peak)this.peak=a;
 let t=this.thr;if(g){const b=((((currentFrame+i-g.t0)%g.bar)+g.bar)%g.bar)*g.nb/g.bar|0,E=this.env;
@@ -171,8 +171,10 @@ function geom(){const bpm=+$('bpm').value,bpb=+$('bpb').value;bar=bpb*60/bpm;ret
 function hasLoops(){return tracks.some(t=>t.raw)||armed>=0}
 function lockTempo(){for(const k of ['bpm','bpb'])$(k).disabled=hasLoops()}
 function resetTransport(){const{bpb}=geom(),sr=ctx.sampleRate;t0=ctx.currentTime+.1;nextBeat=t0;beatN=0;
-  node.port.postMessage({grid:{t0:Math.round(t0*sr),bar:bar*sr,nb:bpb*16,spb:bar*sr/bpb}});
+  node.port.postMessage({grid:{t0:Math.round(t0*sr),bar:bar*sr,nb:bpb*16,spb:bar*sr/bpb}});sendCo();
   $('beats').innerHTML='<div></div>'.repeat(bpb)}
+// the click reaches the mic one round trip (Lat) after it is played: look for it from 50 ms before that
+function sendCo(){node?.port.postMessage({co:Math.max(0,Math.round((+$('lat').value-50)*ctx.sampleRate/1000)),tpl:1})}
 function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
   while(nextBeat<ctx.currentTime+.12){const b=beatN%bpb,t=nextBeat;
     if(clickOn){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=b?1000:1600;
@@ -323,7 +325,7 @@ $('bp').onclick=()=>edSet(ed.shift+60/+$('bpm').value*ctx.sampleRate);
 $('b0').onclick=()=>edSet(0);
 $('bs').onclick=()=>{if(ed.pre<0)return alert('No note found in this take');snapTake(ed);edSet(ed.shift)};
 $('edx').onclick=()=>{$('ed').style.display='none';ed=null};
-$('lat').onchange=save;$('cvol').onchange=()=>{save();node?.port.postMessage({tpl:1})};
+$('lat').onchange=()=>{save();sendCo()};$('cvol').onchange=()=>{save();node?.port.postMessage({tpl:1})};
 // sync test: clap along with 8 clicks; the average delay from beat to detected clap is the latency to compensate
 $('sync').onclick=async()=>{if(!ctx)return alert('Press Start first');if(armed>=0)return alert('Stop recording first');
   if(ctx.state!='running')await run(true);const was=clickOn,spb=60/+$('bpm').value,end=ctx.currentTime+8.5*spb;clickOn=true;onsets=[];
@@ -334,7 +336,7 @@ $('sync').onclick=async()=>{if(!ctx)return alert('Press Start first');if(armed>=
   const n=onsets.length;let x=0,y=0;for(const f of onsets){const a=2*Math.PI*(f/ctx.sampleRate-t0)/spb;x+=Math.cos(a);y+=Math.sin(a)}onsets=null;
   if(n<4)return alert(`Only ${n} claps heard: clap louder or lower the threshold`);
   let dl=(Math.atan2(y,x)/(2*Math.PI)*spb+spb)%spb;if(dl>.8*spb)dl=0;
-  $('lat').value=Math.round(dl*1000);save();alert(`Latency set to ${$('lat').value} ms (${n} claps)`)};
+  $('lat').value=Math.round(dl*1000);save();sendCo();alert(`Latency set to ${$('lat').value} ms (${n} claps)`)};
 $('thr').oninput=()=>{save();$('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';node?.port.postMessage({thr:+$('thr').value})};
 $('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.wakeLock?.request('screen').catch(()=>{})});
