@@ -50,14 +50,14 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v15</div>
+<div id="ver">v16</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
   <label>Lat ms<input id="lat" type="number" min="0" max="500" value="0"></label>
   <button id="sync">Sync test</button>
   <button id="click">Click on</button>
-  <button id="snap">Snap on</button>
+  <button id="snap">Sync 1st beat on</button>
   <button id="spk">Headphones</button>
   <label style="flex:1;min-width:90px">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label>
 </div>
@@ -75,7 +75,7 @@ small{color:#888;font-size:11px}
   <div id="beats"></div>
   <div id="tracks"></div>
   <div id="ed" style="display:none"><div class="row"><b id="edT" style="flex:1"></b><small id="edS"></small></div><canvas id="edc"></canvas>
-    <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Snap</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
+    <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Sync 1st beat</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
   <small>Tap a track to arm: recording starts at the first sound, tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
 </div>
 <script>
@@ -102,9 +102,9 @@ async function calibrate(){const sr=ctx.sampleRate,n=Math.round(sr*1.2),b=ctx.cr
   node.port.postMessage({D:Math.max(0,bl-64)});$('lat').value=Math.round(bl/sr*1000);save()}
 // suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
 async function run(on){await(on?ctx.resume():ctx.suspend());$('stop').textContent=on?'Pause all':'Play all';$('stop').style.background=on?'#a22':'#2a6'}
-// snap: rotate a take so its first sound (where the trigger fired, after the 20 ms pre-roll) lands on beat 1
-$('snap').textContent=snapOn?'Snap on':'Snap off';
-$('snap').onclick=()=>{snapOn=!snapOn;$('snap').textContent=snapOn?'Snap on':'Snap off';save()};
+// sync 1st beat: rotate a take so its first sound (where the trigger fired, after the 20 ms pre-roll) lands on beat 1
+const snapLbl=()=>$('snap').textContent=snapOn?'Sync 1st beat on':'Sync 1st beat off';snapLbl();
+$('snap').onclick=()=>{snapOn=!snapOn;snapLbl();save()};
 function snapTake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),o=t.off+Math.round(sr*.02);let v=(((-o)%Lt)+Lt)%Lt;if(v>Lt/2)v-=Lt;t.shift=v}
 $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click on':'Click off';save()};
 // worklet: input 0 mic, input 1 what the page plays. In speaker mode a 512-tap NLMS filter learns the
@@ -112,13 +112,16 @@ $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click o
 // From first sample above threshold (with 20 ms pre-roll) it records the cleaned mic until told to stop.
 // The trigger (and meter, sync test) listens through notches (Q 1.4) at the click pitches and their doubles; the take is not filtered.
 // With the click's 8 ms fade-in this hides the click ~22 dB from the trigger while guitar or claps lose 1-3 dB.
+// Gate: while not recording it learns the leak peak in each 1/16-beat slot of the bar (each measured slot halves per bar,
+// unmeasured slots keep their value; a new grid starts every slot at the loudest known leak);
+// a sound must be twice that leak to trigger, so whatever leaks of the click never starts a take.
 const WORKLET=`class R extends AudioWorkletProcessor{
 constructor(){super();this.pre=new Float32Array(Math.round(sampleRate*.02));this.pi=0;this.armed=false;this.ch=null;this.peak=0;this.n=0;
 this.ref=new Float32Array(65536);this.rp=0;this.w=new Float32Array(512);this.D=0;this.aec=false;this.y=new Float32Array(128);this.cal=null;
 const nf=f=>{const w=2*Math.PI*f/sampleRate,al=Math.sin(w)/2.8,c=-2*Math.cos(w),a0=1+al;return{b0:1/a0,b1:c/a0,b2:1/a0,a1:c/a0,a2:(1-al)/a0,z1:0,z2:0}};
-this.nt=[1000,1600,2000,3200].map(nf);this.dt=new Float32Array(128);
+this.nt=[1000,1600,2000,3200].map(nf);this.dt=new Float32Array(128);this.th=new Float32Array(128);this.g=null;
 this.port.onmessage=e=>{const d=e.data;if('thr'in d)this.thr=d.thr;if('arm'in d){this.armed=d.arm;this.ch=null}
-if('aec'in d)this.aec=d.aec;if('tap'in d){this.tap=d.tap;this.last=0}if('D'in d){this.D=d.D;this.w.fill(0)}if(d.cal)this.cal={m:new Float32Array(d.cal),r:new Float32Array(d.cal),i:0};
+if(d.grid){const m=this.env?Math.max(...this.env):0;this.g=d.grid;this.env=new Float32Array(d.grid.nb).fill(m);this.cur=new Float32Array(d.grid.nb).fill(-1);this.lb=-1}if('aec'in d)this.aec=d.aec;if('tap'in d){this.tap=d.tap;this.last=0}if('D'in d){this.D=d.D;this.w.fill(0)}if(d.cal)this.cal={m:new Float32Array(d.cal),r:new Float32Array(d.cal),i:0};
 if(d.stop&&this.ch){const n=this.ch.reduce((a,c)=>a+c.length,0),r=new Float32Array(n);let o=0;for(const c of this.ch){r.set(c,o);o+=c.length}
 this.port.postMessage({rec:r,start:this.start},[r.buffer]);this.ch=null;this.armed=false}}}
 process(inp){let x=inp[0][0];if(!x)return true;const r=inp[1][0];
@@ -130,11 +133,14 @@ for(let i=0;i<x.length;i++){const p=this.rp+i-this.D;let s=0,n=0;for(let k=0;k<M
 const e=x[i]-s;y[i]=e;if(learn&&n>1e-4){const g=.2*e/(n+1e-3);for(let k=0;k<M;k++)w[k]+=g*R[(p-k)&mk]}}
 x=y.subarray(0,x.length)}
 this.rp=(this.rp+r.length)&mk}
-const dt=this.dt;for(let i=0;i<x.length;i++){let v=x[i];for(const q of this.nt){const o=q.b0*v+q.z1;q.z1=q.b1*v-q.a1*o+q.z2;q.z2=q.b2*v-q.a2*o;v=o}dt[i]=v;const a=Math.abs(v);if(a>this.peak)this.peak=a}
-if(this.tap)for(let i=0;i<x.length;i++)if(Math.abs(dt[i])>this.thr&&currentFrame+i-this.last>sampleRate*.15){this.last=currentFrame+i;this.port.postMessage({onset:this.last})}
+const dt=this.dt,th=this.th,g=this.g;for(let i=0;i<x.length;i++){let v=x[i];for(const q of this.nt){const o=q.b0*v+q.z1;q.z1=q.b1*v-q.a1*o+q.z2;q.z2=q.b2*v-q.a2*o;v=o}dt[i]=v;const a=Math.abs(v);if(a>this.peak)this.peak=a;
+let t=this.thr;if(g){const b=((((currentFrame+i-g.t0)%g.bar)+g.bar)%g.bar)*g.nb/g.bar|0,E=this.env;
+if(b<this.lb){for(let k=0;k<g.nb;k++)if(this.cur[k]>=0)E[k]=Math.max(this.cur[k],E[k]*.5);this.cur.fill(-1)}this.lb=b;
+if(!this.ch&&!this.tap&&a>this.cur[b])this.cur[b]=a;t=Math.max(t,2*Math.max(E[b],E[(b+g.nb-1)%g.nb]))}th[i]=t}
+if(this.tap)for(let i=0;i<x.length;i++)if(Math.abs(dt[i])>th[i]&&currentFrame+i-this.last>sampleRate*.15){this.last=currentFrame+i;this.port.postMessage({onset:this.last})}
 if(this.ch)this.ch.push(x.slice());
 else{const P=this.pre,pl=P.length;for(let i=0;i<x.length;i++){
-if(this.armed&&Math.abs(dt[i])>this.thr){const p=new Float32Array(pl);for(let j=0;j<pl;j++)p[j]=P[(this.pi+j)%pl];
+if(this.armed&&Math.abs(dt[i])>th[i]){const p=new Float32Array(pl);for(let j=0;j<pl;j++)p[j]=P[(this.pi+j)%pl];
 this.ch=[p,x.slice(i)];this.start=currentFrame+i-pl;this.port.postMessage({started:this.start});break}
 P[this.pi]=x[i];this.pi=(this.pi+1)%pl}}
 if(++this.n%8==0){this.port.postMessage({peak:this.peak});this.peak=0}return true}}
@@ -142,7 +148,8 @@ registerProcessor('rec',R)`;
 function geom(){const bpm=+$('bpm').value,bpb=+$('bpb').value;bar=bpb*60/bpm;return{bpm,bpb}}
 function hasLoops(){return tracks.some(t=>t.raw)||armed>=0}
 function lockTempo(){for(const k of ['bpm','bpb'])$(k).disabled=hasLoops()}
-function resetTransport(){const{bpb}=geom();t0=ctx.currentTime+.1;nextBeat=t0;beatN=0;
+function resetTransport(){const{bpb}=geom(),sr=ctx.sampleRate;t0=ctx.currentTime+.1;nextBeat=t0;beatN=0;
+  node.port.postMessage({grid:{t0:Math.round(t0*sr),bar:bar*sr,nb:bpb*16}});
   $('beats').innerHTML='<div></div>'.repeat(bpb)}
 function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
   while(nextBeat<ctx.currentTime+.12){const b=beatN%bpb,t=nextBeat;
