@@ -45,6 +45,8 @@ small{color:#888;font-size:11px}
 .bars button{min-width:0;padding:6px 0;font-size:11px;border-radius:3px}
 .bars button.sel{background:#2a6}
 .cmp.on{background:#2a6}
+.rpt{touch-action:none}
+.track .row:first-child button:not(.main){padding:7px 6px}
 .track .row:last-child button{padding:6px 6px;font-size:12px}
 #lib{position:fixed;left:5%;right:5%;top:15%;max-height:70%;overflow:auto;background:#222;border:2px solid #555;border-radius:8px;padding:8px;z-index:9}
 #lib .row button:first-child{flex:1;text-align:left}
@@ -53,7 +55,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v24</div>
+<div id="ver">v25</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -179,11 +181,14 @@ function scheduler(){const{bpm,bpb}=geom(),spb=60/bpm;
 // every take's first bar replays on song beat 1 (first track's start), whichever bar it was recorded on
 function bake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),buf=ctx.createBuffer(1,Lt,sr),ch=buf.getChannelData(0);
   for(let i=0;i<t.raw.length;i++){const r=t.off+i;if(r<Lt)ch[(((r+t.shift)%Lt)+Lt)%Lt]+=t.raw[i]}
-  if(t.src)t.src.stop();const s=ctx.createBufferSource(),L=Lt/sr;s.buffer=buf;s.loop=true;s.connect(t.gain);
-  const when=ctx.currentTime+.03;s.start(when,(((when-t.line)%L)+L)%L);t.src=s;
+  playSrc(t,buf);
   t.el.querySelectorAll('.bars button').forEach((b,k)=>b.classList.toggle('sel',k+1==t.n))}
+// (re)start a track's loop at the song position; with hold=true it instead repeats the beat playing right now, from that beat's start
+function playSrc(t,buf,hold){if(t.src)t.src.stop();const s=ctx.createBufferSource(),L=buf.duration,now=ctx.currentTime,pos=x=>(((x-t.line)%L)+L)%L;s.buffer=buf;s.loop=true;s.connect(t.gain);
+  if(hold){const spb=60/+$('bpm').value,a=Math.floor(pos(now)/spb+1e-6)*spb;s.loopStart=a;s.loopEnd=Math.min(L,a+spb);s.start(now,a)}
+  else{const when=now+(t.src?0:.03);s.start(when,pos(when))}t.src=s}
 function draw(t){const el=t.el,rec=t.i==armed&&recFrom!=null;el.className='track'+(t.i==armed?(rec?' rec':' armed'):t.raw?(t.muted?' mute':' play'):'');
-  el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(rec?'recording… tap to stop':barMode?'get ready…':'waiting for sound'):t.raw?(t.muted?'muted':`playing ${t.n} of ${t.total} bars`):'tap to arm');
+  el.querySelector('span').textContent=`Track ${t.i+1}: `+(t.i==armed?(rec?'recording… tap to stop':barMode?'get ready…':'waiting for sound'):t.raw?(t.muted?'muted':`${t.n}/${t.total} bars`):'tap to arm');
   el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(!rec)el.querySelector('.prog').style.width=0;lockTempo();
   $('muteall').textContent=tracks.some(k=>k.raw&&!k.muted)?'Mute all':'Unmute all';if(tracks.length==N)autosave()}
 // the loop exactly as it plays (sample 0 = song beat 1), as 16-bit mono WAV
@@ -278,7 +283,7 @@ function onMsg({data:d}){
     setBars(t);
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
 function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<div class="row"><button class="main"><div class="prog"></div><span></span></button><button class="shf">Move</button><button class="mute">Mute</button><button class="clr">Clear</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="cmp">Comp</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div>`;
+  el.innerHTML=`<div class="row"><button class="main"><div class="prog"></div><span></span></button><button class="rpt">Repeat</button><button class="shf">Move</button><button class="mute">Mute</button><button class="clr">Clear</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="cmp">Comp</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false,comp:false};t.gain.connect(master);tracks.push(t);
   // compressor: -24 dB threshold, 4:1, then ×2 make-up so the take sounds louder and more even
   t.cmp=ctx.createDynamicsCompressor();t.cmp.threshold.value=-24;t.cmp.knee.value=6;t.cmp.ratio.value=4;t.cmp.attack.value=.005;t.cmp.release.value=.15;
@@ -294,6 +299,9 @@ function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div
   el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value;autosave()};
   el.querySelector('.mute').onclick=()=>setMute(t,!t.muted);
   el.querySelector('.shf').onclick=()=>openEd(t);
+  // hold Repeat: the current beat loops; release: the track is back where the song is
+  const rp=el.querySelector('.rpt');rp.onpointerdown=e=>{if(!t.src)return;rp.setPointerCapture(e.pointerId);t.hold=true;rp.style.background='#a60';playSrc(t,t.src.buffer,true)};
+  rp.onpointerup=rp.onpointercancel=()=>{if(!t.hold)return;t.hold=false;rp.style.background='';if(t.src)playSrc(t,t.src.buffer)};rp.oncontextmenu=e=>e.preventDefault();
   el.querySelector('.clr').onclick=()=>{if(ed==t)$('edx').click();if(t.src)t.src.stop();t.src=t.raw=null;el.querySelector('.bars').innerHTML='';if(armed==i)tap(i);draw(t)};draw(t)}}
 $('start').onclick=async()=>{
   try{ctx=new AudioContext({latencyHint:'interactive'});
