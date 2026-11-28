@@ -56,7 +56,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v26</div>
+<div id="ver">v27</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -186,8 +186,11 @@ function bake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),buf=ctx.creat
   t.el.querySelectorAll('.bars button').forEach((b,k)=>b.classList.toggle('sel',k+1==t.n))}
 // (re)start a track's loop at the song position; hold 'beat' repeats the beat playing right now from its start, hold 'bar' repeats bar 1
 function playSrc(t,buf,hold){if(t.src)t.src.stop();const s=ctx.createBufferSource(),L=buf.duration,now=ctx.currentTime,pos=x=>(((x-t.line)%L)+L)%L;s.buffer=buf;s.loop=true;s.connect(t.gain);
-  if(hold){const spb=60/+$('bpm').value,a=hold=='bar'?0:Math.floor(pos(now)/spb+1e-6)*spb;s.loopStart=a;s.loopEnd=Math.min(L,a+(hold=='bar'?bar:spb));s.start(now,a)}
+  if(hold){const spb=60/+$('bpm').value,a=hold=='bar'?hit(buf):Math.floor(pos(now)/spb+1e-6)*spb;s.loopStart=a;s.loopEnd=Math.min(L,a+(hold=='bar'?bar:spb));s.start(now,a)}
   else{const when=now+(t.src?0:.03);s.start(when,pos(when))}t.src=s}
+// where bar 1 really hits: first sample at 30% of the bar's peak, so the pad sounds at once with no silence or slow rise
+function hit(buf){const d=buf.getChannelData(0),n=Math.min(d.length,Math.round(bar*buf.sampleRate));let mx=0;for(let i=0;i<n;i++)mx=Math.max(mx,Math.abs(d[i]));
+  let i=0;while(i<n&&Math.abs(d[i])<.3*mx)i++;return i<n?i/buf.sampleRate:0}
 function draw(t){const el=t.el,rec=t.i==armed&&recFrom!=null;el.className='track'+(t.i==armed?(rec?' rec':' armed'):t.raw?(t.muted?' mute':' play'):'');
   el.querySelector('span').textContent=`T${t.i+1}: `+(t.i==armed?(rec?'recording… tap to stop':barMode?'get ready…':'waiting for sound'):t.raw?(t.muted?'muted':`${t.n}/${t.total} bars`):'tap to arm');
   el.querySelector('.mute').textContent=t.muted?'Unmute':'Mute';if(!rec)el.querySelector('.prog').style.width=0;lockTempo();
