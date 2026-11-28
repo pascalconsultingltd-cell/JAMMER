@@ -45,13 +45,14 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v11</div>
+<div id="ver">v12</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
   <label>Lat ms<input id="lat" type="number" min="0" max="500" value="0"></label>
   <button id="sync">Sync test</button>
   <button id="click">Click on</button>
+  <button id="snap">Snap on</button>
   <button id="spk">Headphones</button>
   <label style="flex:1;min-width:90px">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label>
 </div>
@@ -69,15 +70,15 @@ small{color:#888;font-size:11px}
   <div id="beats"></div>
   <div id="tracks"></div>
   <div id="ed" style="display:none"><div class="row"><b id="edT" style="flex:1"></b><small id="edS"></small></div><canvas id="edc"></canvas>
-    <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
+    <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Snap</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
   <small>Tap a track to arm: recording starts at the first sound, tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let clickOn=S.click!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, song, onsets, out, calDone, pauseAfter;
+let clickOn=S.click!==false, snapOn=S.snap!==false, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, song, onsets, out, calDone, pauseAfter;
 const tracks=[];
-const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,spk});
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,spk});
 $('click').textContent=clickOn?'Click on':'Click off';
 // speaker mode: the worklet subtracts what the page plays from the mic; switching it on recalibrates
 $('spk').textContent=spk?'Speaker':'Headphones';
@@ -96,6 +97,10 @@ async function calibrate(){const sr=ctx.sampleRate,n=Math.round(sr*1.2),b=ctx.cr
   node.port.postMessage({D:Math.max(0,bl-64)});$('lat').value=Math.round(bl/sr*1000);save()}
 // suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
 async function run(on){await(on?ctx.resume():ctx.suspend());$('stop').textContent=on?'Pause all':'Play all';$('stop').style.background=on?'#a22':'#2a6'}
+// snap: rotate a take so its first sound (where the trigger fired, after the 20 ms pre-roll) lands on beat 1
+$('snap').textContent=snapOn?'Snap on':'Snap off';
+$('snap').onclick=()=>{snapOn=!snapOn;$('snap').textContent=snapOn?'Snap on':'Snap off';save()};
+function snap(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),o=t.off+Math.round(sr*.02);let v=(((-o)%Lt)+Lt)%Lt;if(v>Lt/2)v-=Lt;t.shift=v}
 $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click on':'Click off';save()};
 // worklet: input 0 mic, input 1 what the page plays. In speaker mode a 512-tap NLMS filter learns the
 // speaker-to-mic echo and subtracts it; it stops learning while recording so the player does not confuse it.
@@ -195,7 +200,7 @@ function onMsg({data:d}){
   if(d.rec&&armed>=0){const t=tracks[armed],sr=ctx.sampleRate,bf=bar*sr,t0f=t0*sr;
     // shift by round-trip latency, then measure from the nearest bar line
     const start=d.start-Math.round(+$('lat').value*sr/1000),line=t0f+Math.round((start-t0f)/bf)*bf;
-    if(!tracks.some(k=>k.raw))song=line/sr;t.raw=d.rec;t.shift=0;t.off=Math.round(start-line);t.line=song;t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));
+    if(!tracks.some(k=>k.raw))song=line/sr;t.raw=d.rec;t.shift=0;t.off=Math.round(start-line);t.line=song;t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));if(snapOn)snap(t);
     setBars(t);
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
 function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
@@ -245,6 +250,7 @@ $('zo').onclick=()=>{edW=Math.min(ed.n*bar,edW*2);drawEd()};
 $('bm').onclick=()=>edSet(ed.shift-60/+$('bpm').value*ctx.sampleRate);
 $('bp').onclick=()=>edSet(ed.shift+60/+$('bpm').value*ctx.sampleRate);
 $('b0').onclick=()=>edSet(0);
+$('bs').onclick=()=>{snap(ed);edSet(ed.shift)};
 $('edx').onclick=()=>{$('ed').style.display='none';ed=null};
 $('lat').onchange=$('cvol').onchange=save;
 // sync test: clap along with 8 clicks; the average delay from beat to detected clap is the latency to compensate
