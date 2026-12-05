@@ -62,7 +62,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v33</div>
+<div id="ver">v34</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -87,7 +87,7 @@ small{color:#888;font-size:11px}
   <div class="row"><small id="mici"></small></div>
   <div class="row"><small id="calst"></small></div>
   <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button></div>
-  <div id="trig"><div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
+  <div id="trig"><div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div><small id="lvlT" style="width:118px;text-align:right">mic level</small></div>
   <div class="row"><label style="flex:1" id="thrL">▲ Trigger threshold — sounds louder than this start recording<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div></div>
   <div id="beats"></div>
   <div id="tracks"></div>
@@ -101,7 +101,7 @@ const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||
 // defaults: headphones, sync 1st beat off, 8-beat count-in. Applied once over settings saved before v24.
 if(S.v!=24){if(S.spk&&S.lat!=null){const l=S.lat;S.lat=S.latO;S.latO=l}S.spk=false;S.snap=false;S.bar=true;S.v=24}
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let latO=S.latO, cal=S.cal, calO=S.calO, calNow=false, calNowO=false, mic, micId=S.mic, clickOn=S.click!==false, snapOn=!!S.snap, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
+let pkH=0,pkT=0,latO=S.latO, cal=S.cal, calO=S.calO, calNow=false, calNowO=false, mic, micId=S.mic, clickOn=S.click!==false, snapOn=!!S.snap, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
 const tracks=[];
 const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO,cal,calO,mic:micId,v:24});
 $('click').textContent=clickOn?'Click on':'Click off';
@@ -153,7 +153,7 @@ function attack(t){const sr=ctx.sampleRate,R=t.raw,p=t.pre,ms=Math.round(sr/1000
   let i=p;while(i>ms&&pk(i-ms,i)>lvl)i-=ms;return i}
 function snapTake(t){const sr=ctx.sampleRate,Lt=Math.round(t.n*bar*sr),o=t.off+attack(t);let v=(((-o)%Lt)+Lt)%Lt;if(v>Lt/2)v-=Lt;t.shift=v}
 // start mode: on first sound, or on bar 1 after an 8-beat count-in (no threshold decides the start)
-const modeLbl=()=>{$('mode').textContent=barMode?'Trigger: 8-beat count-in':'Trigger: sound';$('trig').style.display=barMode?'none':''};modeLbl();
+const modeLbl=()=>{$('mode').textContent=barMode?'Trigger: 8-beat count-in':'Trigger: sound';$('thrL').parentNode.style.display=$('thrMark').style.display=barMode?'none':''};modeLbl();
 $('mode').onclick=()=>{if(armed>=0)return alert('Stop the armed track first');barMode=!barMode;modeLbl();save()};
 $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click on':'Click off';save()};
 // worklet: input 0 mic, input 1 what the page plays. In speaker mode, once calibration gave the delay D, a 512-tap NLMS filter learns the
@@ -315,6 +315,8 @@ function onMsg({data:d}){
   if(d.calm)calDone(d);
   if('onset'in d)onsets?.push(d.onset);
   if('peak'in d){$('lvl').style.width=Math.min(100,d.peak*100)+'%';
+    // loudest level of the last 3 s, with advice: a raw mic far from the instrument records quiet, roomy sound
+    const now=performance.now();if(d.peak>=pkH||now-pkT>3000){pkH=d.peak;pkT=now;const q=Math.round(pkH*100);$('lvlT').textContent=`mic ${q}%`+(q<3?'':q<25?' too quiet':q>95?' TOO LOUD':' good');$('lvlT').style.color=q>=25&&q<=95?'#6c6':q<3?'':'#fc3'}
     if(armed>=0&&recFrom!=null){const e=(ctx.currentTime-recFrom)/bar,el=tracks[armed].el;el.querySelector('.prog').style.width=(e%1)*100+'%';
       el.querySelector('span').textContent=`T${armed+1}: recording bar ${Math.max(0,Math.floor(e))+1}… tap to stop`}
     else if(armed>=0&&barMode){const spb=60/+$('bpm').value,rem=Math.ceil((recAt-ctx.currentTime)/spb-1e-3);
