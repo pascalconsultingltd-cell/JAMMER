@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+// the build number on GitHub is the app version, so each build installs over the last one
+def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+android {
+    namespace 'com.jammer.app'
+    compileSdk 34
+    defaultConfig { applicationId 'com.jammer.app'; minSdk 29; targetSdk 34; versionCode run; versionName "1.${run}" }
+    // the key is never in the repo: the build workflow writes it from the repo's secrets (same key each build,
+    // so updates keep the saved songs) or, without secrets, makes a throwaway one
+    signingConfigs { release { storeFile file(System.getenv('JAMMER_KEYSTORE') ?: 'missing.keystore'); storePassword System.getenv('JAMMER_KEYPASS'); keyAlias 'jammer'; keyPassword System.getenv('JAMMER_KEYPASS') } }
+    buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
