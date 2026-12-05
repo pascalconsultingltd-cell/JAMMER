@@ -64,7 +64,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v36</div>
+<div id="ver">v37</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -168,7 +168,7 @@ $('click').onclick=()=>{clickOn=!clickOn;$('click').textContent=clickOn?'Click o
 // speaker-to-mic echo and subtracts it; it stops learning while recording so the player does not confuse it.
 // A silent output arrives as no channel at all, so calibration counts it as zeros or the capture would never finish.
 // In the Android app the mic does not come through input 0: the app posts 20 ms pieces, kept in a FIFO that is read 128 samples
-// at a time once 250 ms are waiting. The audio delay is then fixed; the FIFO's average level (posted every 4 s) follows any
+// at a time once 250 ms are waiting (anything older that piled up while the page loaded is dropped). The audio delay is then fixed; the FIFO's average level (posted every 4 s) follows any
 // slow clock drift between mic and output, and xr counts gaps (FIFO ran dry or overflowed).
 // From first sample above threshold (with 150 ms lead-in) it records the cleaned mic until told to stop.
 // The trigger (and meter, sync test) listens through notches (Q 1.4) at the click pitches and their doubles; the take is not filtered.
@@ -189,8 +189,8 @@ if(d.grid){const m=this.env?Math.max(...this.env):0;this.g=d.grid;this.env=new F
 if(d.stop&&this.ch){const n=this.ch.reduce((a,c)=>a+c.length,0),r=new Float32Array(n);let o=0;for(const c of this.ch){r.set(c,o);o+=c.length}
 this.port.postMessage({rec:r,start:this.start,trig:this.trig},[r.buffer]);this.ch=null;this.armed=false}}}
 process(inp){let x=inp[0][0];
-if(this.nat){const q=this.fq,nx=this.nx,fill=this.fw-this.fr;if(!this.prm&&fill>=this.nat)this.prm=true;
-if(this.prm&&fill>=128){for(let i=0;i<128;i++)nx[i]=q[(this.fr+i)&131071];this.fr+=128;this.fs+=fill;this.fc++}else{nx.fill(0);if(this.prm){this.prm=false;this.xr++}}
+if(this.nat){const q=this.fq,nx=this.nx,fill=this.fw-this.fr;if(!this.prm&&fill>=this.nat){this.prm=true;this.fr=this.fw-this.nat}
+if(this.prm&&this.fw-this.fr>=128){for(let i=0;i<128;i++)nx[i]=q[(this.fr+i)&131071];this.fr+=128;this.fs+=this.fw-this.fr+128;this.fc++}else{nx.fill(0);if(this.prm){this.prm=false;this.xr++}}
 x=nx;if(this.fc>=1500){this.port.postMessage({fill:this.fs/this.fc,xr:this.xr});this.fs=this.fc=0}}
 if(!x)return true;const r=inp[1][0];
 if(this.cal){const c=this.cal;for(let i=0;i<x.length&&c.i<c.m.length;i++,c.i++){c.m[c.i]=x[i];c.r[c.i]=r?r[i]:0}
