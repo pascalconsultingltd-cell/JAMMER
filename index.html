@@ -64,7 +64,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v37</div>
+<div id="ver">v38</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -88,7 +88,7 @@ small{color:#888;font-size:11px}
     <button id="savesong" class="big">Save</button>
     <button id="newsong" class="big">New</button>
   </div>
-  <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button></div>
+  <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button><button id="expall">Export</button></div>
   <div class="row"><small id="calst"></small></div>
   <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div><small id="lvlT" style="width:118px;text-align:right">mic level</small></div>
   <div id="beats"></div>
@@ -285,6 +285,16 @@ function declick(R,startC,t0f,B,bpb){const sr=ctx.sampleRate,pre=Math.round(.05*
     if(mx<.01)continue;const keep=new Uint8Array(Bi);for(let p=0;p<Bi;p++)if(Math.abs(M[p])>.1*mx)keep.fill(1,Math.max(0,p-w),Math.min(Bi,p+4*w));
     for(const s of S)for(let p=0;p<Bi;p++)if(keep[p]){const j=s+p;if(j>=0&&j<R.length)R[j]-=M[p]}}}
 function setEq(t,b,on){t[b+'On']=on;t[b].gain.value=on?9:0;t.el.querySelector(`.eq[data-b=${b}]`).classList.toggle('on',on);autosave()}
+// save a file: through the app into Downloads, or as a browser download
+function saveBlob(name,blob){return new Promise(ok=>{if(NAT){const fr=new FileReader();fr.onload=()=>ok(NAT.save(name,fr.result.split(',')[1],'audio/wav'));fr.readAsDataURL(blob)}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>ok('Downloaded '+name),400)}})}
+const wavName=t=>`jammer_track${t.i+1}_${$('bpm').value}bpm_${$('bpb').value}beats_${t.n}bars_lat${$('lat').value}ms_shift${Math.round(t.shift/ctx.sampleRate*1000)}ms.wav`;
+// export: every recorded track as its own WAV, plus the mix of the unmuted ones at their boost (tracks tiled to the longest loop)
+$('expall').onclick=async()=>{const rec=tracks.filter(t=>t.src);if(!rec.length)return alert('Nothing recorded yet');const res=[];for(const t of rec)res.push(await saveBlob(wavName(t),wav(t.src.buffer)));
+  const n=Math.max(...rec.map(t=>t.src.buffer.length)),mix=new Float32Array(n);let pk=0;
+  for(const t of rec){if(t.muted)continue;const d=t.src.buffer.getChannelData(0),g=+t.el.querySelector('input').value;for(let i=0;i<n;i++)mix[i]+=g*d[i%d.length]}
+  for(let i=0;i<n;i++)pk=Math.max(pk,Math.abs(mix[i]));if(pk>1)for(let i=0;i<n;i++)mix[i]/=pk;
+  res.push(await saveBlob(`jammer_mix_${$('bpm').value}bpm_${rec.length}tracks.wav`,wav({getChannelData:()=>mix,sampleRate:ctx.sampleRate})));alert(res.length+' files saved. '+res.join(' / '))};
 function setComp(t,on){t.comp=on;t.mid.disconnect();t.mid.connect(on?t.cmp:master);t.el.querySelector('.cmp').classList.toggle('on',on);autosave()}
 function setMute(t,m){t.muted=m;t.gain.gain.value=m?0:+t.el.querySelector('input').value;draw(t)}
 function setBars(t){t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
@@ -363,9 +373,7 @@ function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div
   el.querySelector('.tsv').onclick=async()=>{if(!t.raw)return alert('Record this track first');const name=prompt('Track name',`Track ${i+1} `+new Date().toLocaleString());if(!name)return;
     await idb('readwrite',s=>s.put({bpm:+$('bpm').value,bpb:+$('bpb').value,sr:ctx.sampleRate,raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,total:t.total,vol:+el.querySelector('input').value,comp:t.comp,bass:t.bassOn,mid:t.midOn},'track:'+name))};
   el.querySelector('.tld').onclick=()=>openLib(t);
-  el.querySelector('.wav').onclick=()=>{if(!t.src)return alert('Record this track first');const name=`jammer_track${i+1}_${$('bpm').value}bpm_${$('bpb').value}beats_${t.n}bars_lat${$('lat').value}ms_shift${Math.round(t.shift/ctx.sampleRate*1000)}ms.wav`,blob=wav(t.src.buffer);
-    if(NAT){const fr=new FileReader();fr.onload=()=>alert(NAT.save(name,fr.result.split(',')[1],'audio/wav'));return fr.readAsDataURL(blob)}
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()};
+  el.querySelector('.wav').onclick=async()=>{if(!t.src)return alert('Record this track first');const m=await saveBlob(wavName(t),wav(t.src.buffer));if(NAT)alert(m)};
   el.querySelector('.main').onclick=()=>tap(i);
   // boost up to ×20; the master limiter keeps it from clipping
   el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value;autosave()};
