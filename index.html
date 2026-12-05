@@ -82,7 +82,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v45</div>
+<div id="ver">v46</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -275,14 +275,15 @@ function playSrc(t,buf,hold){stopRoll(t);if(t.src)t.src.stop();const s=ctx.creat
   if(hold){const spb=60/tempo,roll=spb/2**Math.max(0,Math.round(Math.log2(spb/.1))),len=hold=='bar'?bar:roll,
       a=hold=='bar'?hit(buf):Math.max(0,pos(now)-roll);s.loopStart=a;s.loopEnd=Math.min(L,a+len);s.start(now,a)}
   else{const when=now+(t.src?0:.03);s.start(when,pos(when))}t.src=s}
-// end pad: the beat playing at the press repeats faster and faster, the fastest repeats landing on the end of the bar; then
-// the loop goes on. Repeat lengths shrink evenly from one beat to an eighth of a beat and are scaled to fill the time left exactly
-function endRoll(t,now){const spb=60/tempo,buf=t.src.buffer,L=buf.duration,pos=x=>(((x-t.line)%L)+L)%L,a=Math.floor(pos(now)/spb+1e-6)*spb;
+// end pad: the beat playing at the press repeats faster and faster, the fastest repeats landing on the end of the bar; while held,
+// the same beat does it again over each next bar. Repeat lengths shrink evenly from one beat to an eighth of a beat and are scaled
+// to fill the time left exactly
+function endRoll(t,now,a){const spb=60/tempo,buf=t.src.buffer;if(a==null){const L=buf.duration;a=Math.floor(((((now-t.line)%L)+L)%L)/spb+1e-6)*spb;t.src.stop();t.rs=[]}
   let D=bar-((((now-t.line)%bar)+bar)%bar);if(D<.15)D+=bar;const l0=Math.min(spb,D/2),lm=Math.min(l0,spb/8);let m=1,q=1,sum=l0,at=now;
   while(sum<D-1e-9&&m<64){m++;q=(lm/l0)**(1/(m-1));sum=l0*(q==1?m:(1-q**m)/(1-q))}
-  const add=(when,o,d)=>{const s=ctx.createBufferSource();s.buffer=buf;s.connect(t.gain);s.loop=d==null;d==null?s.start(when,o):s.start(when,o,d);t.rs.push(s)};
-  t.src.stop();t.rs=[];for(let k=0;k<m;k++){const d=l0*q**k*D/sum;add(at,a,d);at+=d}add(at,pos(at))}
-function stopRoll(t){for(const s of t.rs||[])s.stop();t.rs=[]}
+  for(let k=0;k<m;k++){const d=l0*q**k*D/sum,s=ctx.createBufferSource();s.buffer=buf;s.connect(t.gain);s.start(at,a,d);t.rs.push(s);at+=d}
+  t.rt=setTimeout(()=>{t.rs=t.rs.slice(-24);endRoll(t,at,a)},(at-ctx.currentTime-.2)*1000)}
+function stopRoll(t){clearTimeout(t.rt);for(const s of t.rs||[])s.stop();t.rs=[]}
 // where bar 1 really hits: first sample at 30% of the bar's peak, so the pad sounds at once with no silence or slow rise
 function hit(buf){const d=buf.getChannelData(0),n=Math.min(d.length,Math.round(bar*buf.sampleRate));let mx=0;for(let i=0;i<n;i++)mx=Math.max(mx,Math.abs(d[i]));
   let i=0;while(i<n&&Math.abs(d[i])<.3*mx)i++;return i<n?i/buf.sampleRate:0}
