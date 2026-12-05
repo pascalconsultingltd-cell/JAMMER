@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        // always fetch the page fresh, so a page update shows the next time the app opens
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.setWebChromeClient(new WebChromeClient());
         // only the Jammer page may run inside the app (it can reach the mic bridge); any other link opens outside
         web.setWebViewClient(new WebViewClient() {
@@ -78,15 +80,24 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        // starts the mic at the page's sample rate; returns a description, or a line starting with ERROR
-        @JavascriptInterface public String start(int rate) {
+        @JavascriptInterface public String start(int rate) { return start2(rate, "auto"); }
+
+        // starts the mic at the page's sample rate with the chosen source (auto, mic, cam, voice, raw);
+        // returns a description, or a line starting with ERROR
+        @JavascriptInterface public String start2(int rate, String want) {
+            // a mic stopped a moment ago may still be closing
+            for (int i = 0; i < 50 && cur != null && !running; i++) try { Thread.sleep(20); } catch (InterruptedException e) { }
             if (running) return info();
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
                 return "ERROR: microphone permission not granted. Allow it for Jammer, then press Start again.";
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-            // raw mic when the phone has it, otherwise the source Android defines as free of gain control and noise suppression
-            boolean raw = "true".equals(am.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED));
-            int src = raw ? MediaRecorder.AudioSource.UNPROCESSED : MediaRecorder.AudioSource.VOICE_RECOGNITION;
+            // auto: raw mic when the phone has it, otherwise the source Android defines as free of gain control and noise suppression
+            boolean hasRaw = "true".equals(am.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED));
+            int src; String label;
+            if ("mic".equals(want)) { src = MediaRecorder.AudioSource.MIC; label = "standard mic"; }
+            else if ("cam".equals(want)) { src = MediaRecorder.AudioSource.CAMCORDER; label = "camcorder"; }
+            else if ("voice".equals(want) || !hasRaw) { src = MediaRecorder.AudioSource.VOICE_RECOGNITION; label = "raw".equals(want) ? "voice-recognition (phone has no raw)" : "voice-recognition"; }
+            else { src = MediaRecorder.AudioSource.UNPROCESSED; label = "raw"; }
             int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (min <= 0) return "ERROR: this phone cannot record at " + rate + " Hz";
             final AudioRecord ar;
@@ -97,7 +108,7 @@ public class MainActivity extends Activity {
             for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS))
                 if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) { ar.setPreferredDevice(d); break; }
             try { ar.startRecording(); } catch (Exception e) { ar.release(); return "ERROR: " + e.getMessage(); }
-            source = (raw ? "raw" : "voice-recognition") + " source, " + rate + " Hz";
+            source = label + " source, " + rate + " Hz";
             cur = ar;
             running = true;
             final int n20 = rate / 50;
