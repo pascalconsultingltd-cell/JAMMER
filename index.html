@@ -82,7 +82,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v46</div>
+<div id="ver">v47</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -338,10 +338,10 @@ $('expall').onclick=async()=>{const rec=tracks.filter(t=>t.src);if(!rec.length)r
   for(let i=0;i<n;i++)pk=Math.max(pk,Math.abs(mix[i]));if(pk>1)for(let i=0;i<n;i++)mix[i]/=pk;
   res.push(await saveBlob(`jammer_mix_${$('bpm').value}bpm_${rec.length}tracks.wav`,wav({getChannelData:()=>mix,sampleRate:ctx.sampleRate})));alert(res.length+' files saved. '+res.join(' / '))};
 // comp is only in the path when on; reverb is last: the track's end feeds master, and the shared room when its reverb is on.
-// Amounts 0-1: comp = threshold 0 to -40 dB with make-up gain to match, reverb = how much goes to the room
+// Amounts 0-1: comp = threshold 0 to -40 dB with make-up gain to match, reverb = how much goes to the room (up to x2.5)
 const AMT={comp:.6,rev:.5};
 function setDyn(t,k,on,a){t[k]=on;if(a!=null)t.amt={...t.amt,[k]:a};let n=t.eq[4];n.disconnect();t.mk.disconnect();if(t.comp){n.connect(t.cmp);n=t.mk}n.connect(master);n.connect(t.rv);
-  t.cmp.threshold.value=-40*t.amt.comp;t.mk.gain.value=10**(t.amt.comp/2);t.rv.gain.value=t.rev?t.amt.rev:0;t.el.querySelector(`.fxr[data-k=${k}]`).value=t.amt[k]*100;
+  t.cmp.threshold.value=-40*t.amt.comp;t.mk.gain.value=10**(t.amt.comp/2);t.rv.gain.value=t.rev?2.5*t.amt.rev:0;t.el.querySelector(`.fxr[data-k=${k}]`).value=t.amt[k]*100;
   t.el.querySelector(`.dyn[data-k=${k}]`).classList.toggle('on',on);autosave()}
 function setMute(t,m){t.muted=m;t.gain.gain.value=m?0:+t.el.querySelector('input').value;draw(t)}
 function setBars(t){t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
@@ -450,9 +450,9 @@ $('start').onclick=async()=>{
     node=new AudioWorkletNode(ctx,'rec',{numberOfInputs:2,numberOfOutputs:0});node.port.onmessage=onMsg;node.port.postMessage({thr:+$('thr').value,aec:spk});
     // everything audible goes through out, which also feeds the worklet as the echo reference
     out=ctx.createGain();out.connect(ctx.destination);out.connect(node,0,1);
-    // reverb: one shared room, 2 s of noise fading out, that tracks send into
-    reverb=ctx.createConvolver();const rn=ctx.sampleRate*2,ir=ctx.createBuffer(2,rn,ctx.sampleRate);
-    for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<rn;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(ctx.sampleRate*.25))}reverb.buffer=ir;
+    // reverb: one shared room, 3 s of noise fading out, that tracks send into
+    reverb=ctx.createConvolver();const rn=ctx.sampleRate*3,ir=ctx.createBuffer(2,rn,ctx.sampleRate);
+    for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<rn;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(ctx.sampleRate*.4))}reverb.buffer=ir;
     master=ctx.createDynamicsCompressor();reverb.connect(master);master.threshold.value=-6;master.knee.value=0;master.ratio.value=20;master.attack.value=.002;master.release.value=.1;master.connect(out);
     if(NAT){if(S.src)$('src').value=S.src;natStart();$('mic').parentNode.style.display='none';if(NAT.start2)$('src').closest('.row').style.display='';$('ver').textContent+=' app '+NAT.version();natLbl();setTimeout(natLbl,1500)}
     else await openMic(micId);
