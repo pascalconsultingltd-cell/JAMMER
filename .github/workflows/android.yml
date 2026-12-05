@@ -1,5 +1,5 @@
 name: Android app
-# builds the installable file (APK), signs it, and publishes it on the repo's Releases page under the tag "app"
+# builds the installable file (APK), signs it and publishes it on the repo's Releases page under the tag "app"
 on:
   push:
     paths: ['android/**', '.github/workflows/android.yml']
