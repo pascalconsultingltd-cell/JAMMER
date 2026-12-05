@@ -6,8 +6,10 @@
 <title>Jammer</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;font:14px system-ui,sans-serif;background:#111;color:#eee;padding:22px 6px 6px;user-select:none}
-#ver{position:fixed;top:2px;right:6px;font-size:15px;font-weight:bold;color:#fc3}
+body{margin:0;font:14px system-ui,sans-serif;background:#111;color:#eee;padding:22px 6px 6px;user-select:none;min-height:100dvh;display:flex;flex-direction:column}
+#ui{flex:1;display:flex;flex-direction:column}
+#tracks{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:5px}
+#ver{position:fixed;top:2px;right:6px;font-size:15px;font-weight:bold;color:#fc3;z-index:30}
 .row{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:5px}
 label{font-size:11px;color:#aaa;display:flex;flex-direction:column;gap:1px}
 input[type=number]{width:52px;font-size:15px;padding:3px 4px;background:#222;color:#eee;border:1px solid #444;border-radius:5px}
@@ -27,9 +29,9 @@ button:disabled{opacity:.4}
 #beats{display:flex;gap:4px;margin-bottom:5px}
 #beats div{flex:1;height:8px;background:#222;border-radius:2px}
 #beats div.on{background:#fc3}
-.track{background:#1c1c1c;border-radius:8px;padding:5px;margin-bottom:5px}
-.track .row{margin:0}
-.track .main{flex:1;font-size:14px;padding:10px 6px;position:relative;overflow:hidden;text-align:left}
+.track{background:#1c1c1c;border-radius:8px;padding:5px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.track .row{margin:0;flex-wrap:nowrap}
+.track .main{flex:1;min-height:48px;font-size:16px;padding:10px 6px;position:relative;overflow:hidden}
 .track .main .prog{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.2)}
 .track .main span{position:relative}
 .track.armed .main{background:#a60;animation:blink .6s infinite alternate}
@@ -37,26 +39,27 @@ button:disabled{opacity:.4}
 .track.play .main{background:#264}
 .track.mute .main{background:#333;color:#888}
 @keyframes blink{to{opacity:.6}}
-.track input[type=range]{flex:1}
+.track input[type=range]{flex:1;min-width:36px}
 .bv{width:30px}
 small{color:#888;font-size:11px}
-#set{background:#181818;border:1px solid #555;border-radius:8px;padding:6px;margin-bottom:5px}
-#setb.on{background:#246}
+#set{position:fixed;inset:0;z-index:20;overflow:auto;background:#111;padding:26px 8px 8px}
+#set .row{margin-bottom:12px}
+#setb.bad{background:#a22}
 #lat.bad{border-color:#f44;color:#f88}
 #calb{background:#246}
-.bars{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin-top:4px}
+.bars{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
 .bars:empty{display:none}
 .bars button{min-width:0;padding:6px 0;font-size:11px;border-radius:3px}
 .bars button.sel{background:#2a6}
-.track .row:first-child button:not(.main){padding:7px 6px}
-.track .row:first-child .mute{width:36px;height:36px;padding:0;border-radius:50%;font-size:10px;white-space:nowrap;background:#544;border:2px solid #988;flex:none}
+.pads{justify-content:space-between}
+.pads button{touch-action:none;width:22%;aspect-ratio:1;padding:0;border-radius:50%;font-size:10px;white-space:nowrap;flex:none}
+.pads .mute{background:#544;border:2px solid #988}
+.pads .rpt{background:#445;border:2px solid #889}
 .mute.on{background:#c22!important}
 .cmp.on,.eq.on{background:#2a6}
-.track .row:first-child .rpt{touch-action:none;width:36px;height:36px;padding:0;border-radius:50%;font-size:10px;white-space:nowrap;background:#445;border:2px solid #889;flex:none}
 .rpt.on{background:#a60!important}
-.track .row:last-child{flex-wrap:nowrap}
-.track .row:last-child button{padding:6px 4px;font-size:11px}
-.track .row:last-child input{min-width:36px}
+.fx{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.fx button{padding:7px 0;font-size:11px;min-width:0}
 #lib{position:fixed;left:5%;right:5%;top:15%;max-height:70%;overflow:auto;background:#222;border:2px solid #555;border-radius:8px;padding:8px;z-index:9}
 #lib .row button:first-child{flex:1;text-align:left}
 #ed{position:fixed;left:0;right:0;bottom:0;background:#1c1c1c;border-top:2px solid #444;padding:6px}
@@ -64,7 +67,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v39</div>
+<div id="ver">v40</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -72,7 +75,9 @@ small{color:#888;font-size:11px}
   <button id="setb" style="margin-left:auto">⚙ Settings</button>
 </div>
 <div id="set" style="display:none">
+  <div class="row"><button id="setx">← Back</button><b>Settings</b></div>
   <div class="row"><label>Lat ms<input id="lat" type="number" min="0" max="2500" step="0.1" value="0"></label><button id="calb">Calibrate</button><button id="sync">Clap test</button></div>
+  <div class="row"><small id="calst"></small></div>
   <div class="row"><button id="spk">Headphones</button><button id="mode">Trigger: 8-beat count-in</button><button id="snap">Sync 1st beat off</button></div>
   <div class="row"><label style="flex:1">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label></div>
   <div class="row"><select id="mic" title="Microphone"><option>Mic list appears after Start</option></select></div>
@@ -90,7 +95,6 @@ small{color:#888;font-size:11px}
     <button id="newsong" class="big">New</button>
   </div>
   <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button><button id="expall">Export</button></div>
-  <div class="row"><small id="calst"></small></div>
   <div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div><small id="lvlT" style="width:118px;text-align:right">mic level</small></div>
   <div id="beats"></div>
   <div id="tracks"></div>
@@ -115,8 +119,8 @@ function natStart(){const src=$('src').value,i=NAT.start2?NAT.start2(ctx.sampleR
 // latency in samples; in the app it also follows the mic buffer's drift since the last calibration
 function latF(){return Math.round(+$('lat').value*ctx.sampleRate/1000)+(NAT&&fillCal!=null&&fillNow!=null?Math.round(fillNow-fillCal):0)}
 function natLbl(){$('mici').textContent=`App mic: ${NAT.info()} · buffer ${fillNow==null?'…':Math.round(fillNow/ctx.sampleRate*1000)+' ms'} · gaps ${xrSeen}`;$('mici').style.color=/BLUETOOTH/.test($('mici').textContent)?'#f66':''}
-// settings panel: everything set once and left alone lives here; values are saved as before
-$('setb').onclick=()=>{const o=$('set').style.display=='none';$('set').style.display=o?'':'none';$('setb').classList.toggle('on',o)};
+// settings screen: everything set once and left alone lives here; values are saved as before
+$('setb').onclick=$('setx').onclick=()=>{$('set').style.display=$('set').style.display=='none'?'':'none'};
 // speaker mode: the worklet subtracts what the page plays from the mic; switching it on recalibrates
 $('spk').textContent=spk?'Speaker':'Headphones';
 // each mode keeps its own Lat ms: latO holds the other mode's value and is swapped in on a switch
@@ -124,9 +128,9 @@ $('spk').onclick=()=>{spk=!spk;$('spk').textContent=spk?'Speaker':'Headphones';c
   [cal,calO]=[calO,cal];[calNow,calNowO]=[calNowO,calNow];save();calLbl();if(ctx){node.port.postMessage({aec:spk});if(spk)calibrate()}};
 // how far Lat ms can be trusted: measured by noise burst this session, measured earlier, clapped, typed, or only the phone's guess
 function calLbl(msg){const e=$('calst'),l=$('lat').value,how={burst:'measured by calibration',clap:'from the clap test (about ±20 ms)',manual:'typed by hand'}[cal];
-  const bad=!cal,old=cal&&!calNow;$('lat').classList.toggle('bad',bad);e.parentNode.style.display=msg||bad||old?'':'none';e.style.color=msg?'#fc3':bad?'#f66':old?'#fc3':'#6c6';
-  e.textContent=msg||(bad?`Lat ${l} ms is only the phone's guess: timing will be off. ${spk?'Switch Speaker off and on':'Hold one earcup on the phone mic and tap Calibrate in Settings'}.`
-    :`Lat ${l} ms ${how}`+(old?' in an earlier session. Calibrate again in Settings if you use Bluetooth or changed headphones.':' ✓'))}
+  const bad=!cal,old=cal&&!calNow;$('lat').classList.toggle('bad',bad);$('setb').classList.toggle('bad',bad||old);e.style.color=msg?'#fc3':bad?'#f66':old?'#fc3':'#6c6';
+  e.textContent=msg||(bad?`Lat ${l} ms is only the phone's guess: timing will be off. ${spk?'Switch Speaker off and on':'Hold one earcup on the phone mic and tap Calibrate'}.`
+    :`Lat ${l} ms ${how}`+(old?' in an earlier session. Calibrate again if you use Bluetooth or changed headphones.':' ✓'))}
 calLbl();
 $('src').onchange=()=>{try{NAT.stop();setTimeout(()=>{try{natStart();calNow=false;save();calLbl();setTimeout(natLbl,1500)}catch(e){alert('Mic error: '+e.message)}},400)}catch(e){alert(e.message)}};
 $('calb').onclick=()=>{if(!ctx)return alert('Press Start first');if(armed>=0)return alert('Stop recording first');calibrate()};
@@ -372,7 +376,7 @@ function onMsg({data:d}){
     setBars(t);
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
 function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<div class="row"><button class="main"><div class="prog"></div><span></span></button><button class="rpt" data-h="beat">beat</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button><button class="shf">Move</button><button class="clr">Clear</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"><button class="eq" data-b="bass">Bass</button><button class="eq" data-b="mid">Mid</button><button class="cmp">Comp</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div>`;
+  el.innerHTML=`<button class="main"><div class="prog"></div><span></span></button><div class="row pads"><button class="rpt" data-h="beat">beat</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div><div class="fx"><button class="eq" data-b="bass">Bass</button><button class="eq" data-b="mid">Mid</button><button class="cmp">Comp</button><button class="shf">Move</button><button class="clr">Clear</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false,comp:false};tracks.push(t);
   // tone: bass = low shelf at 150 Hz, mid = wide bell at 1 kHz; 0 dB when off, +9 dB when on. Chain: gain, bass, mid, then comp or master
   t.bass=ctx.createBiquadFilter();t.bass.type='lowshelf';t.bass.frequency.value=150;t.mid=ctx.createBiquadFilter();t.mid.type='peaking';t.mid.frequency.value=1000;t.mid.Q.value=.7;
