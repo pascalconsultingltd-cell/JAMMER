@@ -82,7 +82,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v44</div>
+<div id="ver">v45</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -275,13 +275,14 @@ function playSrc(t,buf,hold){stopRoll(t);if(t.src)t.src.stop();const s=ctx.creat
   if(hold){const spb=60/tempo,roll=spb/2**Math.max(0,Math.round(Math.log2(spb/.1))),len=hold=='bar'?bar:roll,
       a=hold=='bar'?hit(buf):Math.max(0,pos(now)-roll);s.loopStart=a;s.loopEnd=Math.min(L,a+len);s.start(now,a)}
   else{const when=now+(t.src?0:.03);s.start(when,pos(when))}t.src=s}
-// beat pad: the beat playing at the press is fired as a 4-beat figure, over and over while held:
-// three whole repeats, then the 4th beat speeds up (2 quarter-beat hits, then 4 eighth-beat hits)
-const FIG=[[0,1],[1,1],[2,1],[3,.25],[3.25,.25],[3.5,.125],[3.625,.125],[3.75,.125],[3.875,.125]];
-function beatRoll(t,from,a){const spb=60/tempo;if(a==null){const L=t.src.buffer.duration;a=Math.floor(((((from-t.line)%L)+L)%L)/spb+1e-6)*spb;t.src.stop();t.rs=[]}
-  for(const [o,d] of FIG){const s=ctx.createBufferSource();s.buffer=t.src.buffer;s.connect(t.gain);s.start(from+o*spb,a,d*spb);t.rs.push(s)}
-  t.rt=setTimeout(()=>{t.rs=t.rs.slice(-9);beatRoll(t,from+4*spb,a)},(from+4*spb-ctx.currentTime-.2)*1000)}
-function stopRoll(t){clearTimeout(t.rt);for(const s of t.rs||[])s.stop();t.rs=[]}
+// end pad: the beat playing at the press repeats faster and faster, the fastest repeats landing on the end of the bar; then
+// the loop goes on. Repeat lengths shrink evenly from one beat to an eighth of a beat and are scaled to fill the time left exactly
+function endRoll(t,now){const spb=60/tempo,buf=t.src.buffer,L=buf.duration,pos=x=>(((x-t.line)%L)+L)%L,a=Math.floor(pos(now)/spb+1e-6)*spb;
+  let D=bar-((((now-t.line)%bar)+bar)%bar);if(D<.15)D+=bar;const l0=Math.min(spb,D/2),lm=Math.min(l0,spb/8);let m=1,q=1,sum=l0,at=now;
+  while(sum<D-1e-9&&m<64){m++;q=(lm/l0)**(1/(m-1));sum=l0*(q==1?m:(1-q**m)/(1-q))}
+  const add=(when,o,d)=>{const s=ctx.createBufferSource();s.buffer=buf;s.connect(t.gain);s.loop=d==null;d==null?s.start(when,o):s.start(when,o,d);t.rs.push(s)};
+  t.src.stop();t.rs=[];for(let k=0;k<m;k++){const d=l0*q**k*D/sum;add(at,a,d);at+=d}add(at,pos(at))}
+function stopRoll(t){for(const s of t.rs||[])s.stop();t.rs=[]}
 // where bar 1 really hits: first sample at 30% of the bar's peak, so the pad sounds at once with no silence or slow rise
 function hit(buf){const d=buf.getChannelData(0),n=Math.min(d.length,Math.round(bar*buf.sampleRate));let mx=0;for(let i=0;i<n;i++)mx=Math.max(mx,Math.abs(d[i]));
   let i=0;while(i<n&&Math.abs(d[i])<.3*mx)i++;return i<n?i/buf.sampleRate:0}
@@ -307,7 +308,7 @@ function loadTrack(t,k){if(armed==t.i){armed=-1;recFrom=null;node.port.postMessa
   if(k.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
   const inp=t.el.querySelector('input');Object.assign(t,{raw:k.raw,dc:spk?2:k.dc,off:k.off,pre:k.pre||Math.round(k.sr*.02),shift:k.shift||0,n:k.n,total:k.total,line:song,o:k.o||null});
   if(k.dc!=2&&spk)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/k.bpm*ctx.sampleRate,k.bpb);inp.value=k.vol;t.el.querySelector('.bv').textContent='×'+k.vol;
-  setBars(t);bake(t);setDyn(t,'comp',!!k.comp);setDyn(t,'rev',!!k.rev);setEq(t,eqOf(k));setMute(t,false)}
+  setBars(t);bake(t);setDyn(t,'comp',!!k.comp,(k.amt||AMT).comp);setDyn(t,'rev',!!k.rev,(k.amt||AMT).rev);setEq(t,eqOf(k));setMute(t,false)}
 // click removal on a finished take: a click sits at the same spot in every beat while the playing changes, so the
 // per-sample median over beats is the click. One group per beat position when each has 3+ whole beats, else beat 1 /
 // others. The median is subtracted wherever it is a clear repeating sound (over 10% of its peak, peak over 0.01).
@@ -323,7 +324,7 @@ function declick(R,startC,t0f,B,bpb){const sr=ctx.sampleRate,pre=Math.round(.05*
 // equaliser: 5 bands, -12 to +12 dB each. Presets are starting points; moving a slider makes it Custom
 const EQF=[100,250,1000,3000,8000],EQN=['Bass','Low mid','Mid','High mid','Treble'],EQP={Flat:[0,0,0,0,0],Drum:[6,-3,-2,3,5],'Guitar lead':[-4,0,3,5,2],'Guitar bass':[6,3,0,-3,-8]};
 const eqOf=k=>k?.eq||[k?.bass?9:0,0,k?.mid?9:0,0,0];
-function setEq(t,g){t.eqg=g;t.eq.forEach((f,i)=>f.gain.value=g[i]);t.el.querySelectorAll('.eqp input').forEach((e,i)=>e.value=g[i]);
+function setEq(t,g){t.eqg=g;t.eq.forEach((f,i)=>f.gain.value=g[i]);t.el.querySelectorAll('.eqr').forEach((e,i)=>e.value=g[i]);
   t.el.querySelector('.eqp select').value=Object.keys(EQP).find(k=>EQP[k]+''==g+'')||'';t.el.querySelector('.eqb').classList.toggle('on',g.some(v=>v));autosave()}
 // save a file: through the app into Downloads, or as a browser download
 function saveBlob(name,blob){return new Promise(ok=>{if(NAT){const fr=new FileReader();fr.onload=()=>ok(NAT.save(name,fr.result.split(',')[1],'audio/wav'));fr.readAsDataURL(blob)}
@@ -335,8 +336,11 @@ $('expall').onclick=async()=>{const rec=tracks.filter(t=>t.src);if(!rec.length)r
   for(const t of rec){if(t.muted)continue;const d=t.src.buffer.getChannelData(0),g=+t.el.querySelector('input').value;for(let i=0;i<n;i++)mix[i]+=g*d[i%d.length]}
   for(let i=0;i<n;i++)pk=Math.max(pk,Math.abs(mix[i]));if(pk>1)for(let i=0;i<n;i++)mix[i]/=pk;
   res.push(await saveBlob(`jammer_mix_${$('bpm').value}bpm_${rec.length}tracks.wav`,wav({getChannelData:()=>mix,sampleRate:ctx.sampleRate})));alert(res.length+' files saved. '+res.join(' / '))};
-// comp is only in the path when on; reverb is last: the track's end feeds master, and the shared room when its reverb is on
-function setDyn(t,k,on){t[k]=on;let n=t.eq[4];n.disconnect();t.mk.disconnect();if(t.comp){n.connect(t.cmp);n=t.mk}n.connect(master);n.connect(t.rv);t.rv.gain.value=t.rev?.5:0;
+// comp is only in the path when on; reverb is last: the track's end feeds master, and the shared room when its reverb is on.
+// Amounts 0-1: comp = threshold 0 to -40 dB with make-up gain to match, reverb = how much goes to the room
+const AMT={comp:.6,rev:.5};
+function setDyn(t,k,on,a){t[k]=on;if(a!=null)t.amt={...t.amt,[k]:a};let n=t.eq[4];n.disconnect();t.mk.disconnect();if(t.comp){n.connect(t.cmp);n=t.mk}n.connect(master);n.connect(t.rv);
+  t.cmp.threshold.value=-40*t.amt.comp;t.mk.gain.value=10**(t.amt.comp/2);t.rv.gain.value=t.rev?t.amt.rev:0;t.el.querySelector(`.fxr[data-k=${k}]`).value=t.amt[k]*100;
   t.el.querySelector(`.dyn[data-k=${k}]`).classList.toggle('on',on);autosave()}
 function setMute(t,m){t.muted=m;t.gain.gain.value=m?0:+t.el.querySelector('input').value;draw(t)}
 function setBars(t){t.el.querySelector('.bars').innerHTML=Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
@@ -354,7 +358,7 @@ $('savesong').onclick=async()=>{if(!tracks.some(t=>t.raw))return alert('Nothing 
 $('songs').onchange=async()=>{const name=$('songs').value;if(!name)return;
   if(tracks.some(t=>t.raw)&&!confirm(`Load "${name}"? The current song is replaced.`))return listSongs('');
   loadSong(await idb('readonly',s=>s.get(name)))};
-function snap(){return{bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted,comp:t.comp,rev:t.rev,eq:t.eqg,o:t.o})}}
+function snap(){return{bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted,comp:t.comp,rev:t.rev,amt:t.amt,eq:t.eqg,o:t.o})}}
 // the current jam is kept under a reserved name after every change, and restored on Start after a refresh
 let autoT;const AUTO='(current jam)';function autosave(){if(tracks.length<N)return;clearTimeout(autoT);autoT=setTimeout(()=>idb('readwrite',s=>s.put(snap(),AUTO)),500)}
 function loadSong(d){const m=d.tracks.reduce((a,k,i)=>k?i+1:a,0);if(m>N)setN(m+m%2);if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
@@ -363,12 +367,12 @@ function loadSong(d){const m=d.tracks.reduce((a,k,i)=>k?i+1:a,0);if(m>N)setN(m+m
   tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
     inp.value=k?k.vol:1;t.el.querySelector('.bv').textContent='×'+inp.value;
     if(k){Object.assign(t,{raw:k.raw,dc:spk?2:k.dc,off:k.off,pre:k.pre||Math.round(d.sr*.02),shift:k.shift||0,n:k.n,total:k.total,line:song,o:k.o||null});
-      if(k.dc!=2&&spk)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/d.bpm*ctx.sampleRate,d.bpb);setBars(t);bake(t)}setMute(t,!!k?.muted);setDyn(t,'comp',!!k?.comp);setDyn(t,'rev',!!k?.rev);setEq(t,eqOf(k))})}
+      if(k.dc!=2&&spk)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/d.bpm*ctx.sampleRate,d.bpb);setBars(t);bake(t)}setMute(t,!!k?.muted);setDyn(t,'comp',!!k?.comp,(k?.amt||AMT).comp);setDyn(t,'rev',!!k?.rev,(k?.amt||AMT).rev);setEq(t,eqOf(k))})}
 // new song: empty all tracks and unlock the tempo; saved songs are kept
 $('newsong').onclick=()=>{if(tracks.some(t=>t.raw)&&!confirm('Start a new song? Unsaved tracks are lost.'))return;
   if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}if(ed)$('edx').click();
   tracks.forEach(t=>{const inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
-    inp.value=1;t.el.querySelector('.bv').textContent='×1';setMute(t,false);setDyn(t,'comp',false);setDyn(t,'rev',false);setEq(t,EQP.Flat)});
+    inp.value=1;t.el.querySelector('.bv').textContent='×1';setMute(t,false);setDyn(t,'comp',false,AMT.comp);setDyn(t,'rev',false,AMT.rev);setEq(t,EQP.Flat)});
   song=null;$('songs').value='';if(ctx.state!='running')run(true);resetTransport()};
 $('delsong').onclick=async()=>{const name=$('songs').value;if(!name)return alert('Pick a song in the list first');
   if(confirm(`Delete "${name}" for good?`)){await idb('readwrite',s=>s.delete(name));listSongs('')}};
@@ -409,21 +413,23 @@ function setN(n){if(tracks.slice(n).some(t=>t.raw||t.i==armed)){alert(`Clear tra
   N=n;$('nt').value=n;save();$('tracks').classList.toggle('many',n>4);if(!ctx)return;while(tracks.length>n)tracks.pop().el.remove();buildTracks()}
 $('nt').onchange=()=>setN(+$('nt').value);$('nt').value=N;$('tracks').classList.toggle('many',N>4);
 function buildTracks(){for(let i=tracks.length;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<div class="pads"><button class="rpt" data-h="beat">beat</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button></div><button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div><div class="fx"><button class="eqb">EQ</button><button class="dyn" data-k="comp">Comp</button><button class="dyn" data-k="rev">Reverb</button><button class="shf">Move</button><button class="clr">Clear</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div><div class="eqp"><div class="row"><b style="flex:1">T${i+1} EQ</b><button class="eqx" style="background:#2a6">Done</button></div><select><option value="">Custom</option>${Object.keys(EQP).map(k=>`<option>${k}</option>`).join('')}</select>${EQN.map(n=>`<label><small>${n}</small><input type="range" min="-12" max="12" step="1" value="0"></label>`).join('')}</div>`;
+  el.innerHTML=`<div class="pads"><button class="rpt" data-h="end">end</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button></div><button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div><div class="fx"><button class="eqb">EQ</button><button class="dyn" data-k="comp">Comp</button><button class="dyn" data-k="rev">Reverb</button><button class="shf">Move</button><button class="clr">Clear</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div><div class="eqp"><div class="row"><b style="flex:1">T${i+1} EQ + FX</b><button class="eqx" style="background:#2a6">Done</button></div><select><option value="">Custom</option>${Object.keys(EQP).map(k=>`<option>${k}</option>`).join('')}</select>${EQN.map(n=>`<label><small>${n}</small><input type="range" class="eqr" min="-12" max="12" step="1" value="0"></label>`).join('')}${['comp','rev'].map(k=>`<label><small>${k=='rev'?'Reverb':'Comp'}</small><input type="range" class="fxr" data-k="${k}" min="5" max="100" step="5"></label>`).join('')}</div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false,comp:false};tracks.push(t);
   // tone: low shelf, three wide bells, high shelf, in a row after the boost
   t.eq=EQF.map((f,k)=>{const b=ctx.createBiquadFilter();b.type=k==0?'lowshelf':k==4?'highshelf':'peaking';b.frequency.value=f;b.Q.value=.9;return b});
   t.eq.reduce((a,b)=>a.connect(b),t.gain);
   el.querySelector('.eqb').onclick=el.querySelector('.eqx').onclick=()=>{t.flip=!t.flip;draw(t);el.style.animation='none';el.offsetWidth;el.style.animation='flip .25s'};
   el.querySelector('.eqp select').onchange=e=>{if(e.target.value)setEq(t,EQP[e.target.value])};
-  el.querySelectorAll('.eqp input').forEach(e=>e.oninput=()=>setEq(t,[...el.querySelectorAll('.eqp input')].map(x=>+x.value)));
-  // compressor: -24 dB threshold, 4:1, then ×2 make-up so the take sounds louder and more even
-  t.cmp=ctx.createDynamicsCompressor();t.cmp.threshold.value=-24;t.cmp.knee.value=6;t.cmp.ratio.value=4;t.cmp.attack.value=.005;t.cmp.release.value=.15;
-  t.mk=ctx.createGain();t.mk.gain.value=2;t.cmp.connect(t.mk);
+  el.querySelectorAll('.eqr').forEach(e=>e.oninput=()=>setEq(t,[...el.querySelectorAll('.eqr')].map(x=>+x.value)));
+  // compressor: 4:1 so the take sounds louder and more even
+  t.cmp=ctx.createDynamicsCompressor();t.cmp.knee.value=6;t.cmp.ratio.value=4;t.cmp.attack.value=.005;t.cmp.release.value=.15;
+  t.mk=ctx.createGain();t.cmp.connect(t.mk);
   t.rv=ctx.createGain();t.rv.connect(reverb);
-  el.querySelectorAll('.dyn').forEach(b=>b.onclick=()=>setDyn(t,b.dataset.k,!t[b.dataset.k]));setDyn(t,'comp',false);setEq(t,EQP.Flat);
+  el.querySelectorAll('.dyn').forEach(b=>b.onclick=()=>setDyn(t,b.dataset.k,!t[b.dataset.k]));t.amt=AMT;setDyn(t,'comp',false);setDyn(t,'rev',false);setEq(t,EQP.Flat);
+  // moving an amount slider also switches that effect on
+  el.querySelectorAll('.fxr').forEach(e=>e.oninput=()=>setDyn(t,e.dataset.k,true,e.value/100));
   el.querySelector('.tsv').onclick=async()=>{if(!t.raw)return alert('Record this track first');const name=prompt('Track name',`Track ${i+1} `+new Date().toLocaleString());if(!name)return;
-    await idb('readwrite',s=>s.put({bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,total:t.total,vol:+el.querySelector('input').value,comp:t.comp,rev:t.rev,eq:t.eqg,o:t.o},'track:'+name))};
+    await idb('readwrite',s=>s.put({bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,total:t.total,vol:+el.querySelector('input').value,comp:t.comp,rev:t.rev,amt:t.amt,eq:t.eqg,o:t.o},'track:'+name))};
   el.querySelector('.tld').onclick=()=>openLib(t);
   el.querySelector('.wav').onclick=async()=>{if(!t.src)return alert('Record this track first');const m=await saveBlob(wavName(t),wav(t.src.buffer));if(NAT)alert(m)};
   el.querySelector('.main').onclick=()=>tap(i);
@@ -433,7 +439,7 @@ function buildTracks(){for(let i=tracks.length;i<N;i++){const el=document.create
   el.querySelector('.shf').onclick=()=>openEd(t);
   // hold a pad: its figure plays, heard even if the track is muted; release: back where the song is, muted again
   el.querySelectorAll('.rpt').forEach(rp=>{rp.onpointerdown=e=>{if(!t.src)return;rp.setPointerCapture(e.pointerId);t.hold=rp;rp.classList.add('on');t.gain.gain.value=+el.querySelector('input').value;
-      if(rp.dataset.h=='beat'){stopRoll(t);beatRoll(t,ctx.currentTime)}else playSrc(t,t.src.buffer,rp.dataset.h)};
+      if(rp.dataset.h=='end'){stopRoll(t);endRoll(t,ctx.currentTime)}else playSrc(t,t.src.buffer,rp.dataset.h)};
     rp.onpointerup=rp.onpointercancel=()=>{rp.classList.remove('on');if(t.hold!=rp)return;t.hold=null;if(t.muted)t.gain.gain.value=0;if(t.src)playSrc(t,t.src.buffer)};rp.oncontextmenu=e=>e.preventDefault()});
   el.querySelector('.clr').onclick=()=>{if(ed==t)$('edx').click();stopRoll(t);if(t.src)t.src.stop();t.src=t.raw=null;el.querySelector('.bars').innerHTML='';if(armed==i)tap(i);draw(t)};draw(t)}}
 $('start').onclick=async()=>{
