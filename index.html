@@ -46,6 +46,10 @@ small{color:#888;font-size:11px}
 #set .row{margin-bottom:12px}
 #setb.bad{background:#a22}
 #lat.bad{border-color:#f44;color:#f88}
+#bpmw{position:relative;flex:1;display:flex}
+#bpms{flex:1;height:30px}
+#bpmo{position:absolute;top:0;bottom:0;width:3px;background:#f44;pointer-events:none}
+#bpmt{color:#f66;flex-basis:100%;text-align:center}
 #calb{background:#246}
 .bars{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
 .bars:empty{display:none}
@@ -78,13 +82,14 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v42</div>
+<div id="ver">v43</div>
 <div class="row">
-  <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
+  <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
   <button id="click">Click on</button>
   <button id="setb" style="margin-left:auto">⚙ Settings</button>
 </div>
+<div class="row" id="bpmr" style="display:none"><button id="bpmd">−</button><div id="bpmw"><input id="bpms" type="range" min="40" max="240" step="1"><div id="bpmo"></div></div><button id="bpmu">+</button><small id="bpmt"></small></div>
 <div id="set" style="display:none">
   <div class="row"><button id="setx">← Back</button><b>Settings</b></div>
   <div class="row"><label>Lat ms<input id="lat" type="number" min="0" max="2500" step="0.1" value="0"></label><button id="calb">Calibrate</button><button id="sync">Clap test</button></div>
@@ -242,7 +247,13 @@ if(++this.n%8==0){this.port.postMessage({peak:this.peak});this.peak=0}return tru
 registerProcessor('rec',R)`;
 function geom(){const bpm=tempo,bpb=+$('bpb').value;bar=bpb*60/bpm;return{bpm,bpb}}
 function hasLoops(){return tracks.some(t=>t.raw)||armed>=0}
-function lockTempo(){$('bpm').disabled=armed>=0;$('bpb').disabled=hasLoops()}
+function lockTempo(){$('bpm').disabled=$('bpms').disabled=$('bpmd').disabled=$('bpmu').disabled=armed>=0;$('bpb').disabled=hasLoops();bpmUi()}
+// tempo slider: opens on a tap on BPM. The red mark is the tempo the song was recorded at; the song follows when the slider is let go
+function bpmUi(){const t=tracks.find(t=>t.raw),o=t&&(t.o?.bpm||tempo);$('bpms').value=$('bpm').value;$('bpmo').style.display=o?'':'none';
+  $('bpmo').style.left=`calc(8px + (100% - 16px)*${((o||40)-40)/200})`;$('bpmt').textContent=o?`recorded at ${o} bpm`:''}
+$('bpm').onclick=()=>{const s=$('bpmr').style;s.display=s.display=='none'?'':'none';bpmUi()};
+$('bpms').oninput=()=>$('bpm').value=$('bpms').value;$('bpms').onchange=()=>$('bpm').onchange();
+$('bpmd').onclick=()=>{$('bpm').value=tempo-1;$('bpm').onchange()};$('bpmu').onclick=()=>{$('bpm').value=tempo+1;$('bpm').onchange()};
 function resetTransport(){const{bpb}=geom(),sr=ctx.sampleRate;t0=ctx.currentTime+.1;nextBeat=t0;beatN=0;
   node.port.postMessage({grid:{t0:Math.round(t0*sr),bar:bar*sr,nb:bpb*16,spb:bar*sr/bpb}});
   $('beats').innerHTML='<div></div>'.repeat(bpb)}
@@ -442,7 +453,7 @@ $('start').onclick=async()=>{
   catch(e){alert('Mic/audio error: '+e.message)}};
 $('bpb').onchange=()=>{save();if(ctx&&!hasLoops())resetTransport()};
 $('bpm').onchange=()=>{const v=Math.min(240,Math.max(40,Math.round(+$('bpm').value)||tempo)),old=tempo;$('bpm').value=v;if(v==old)return;
-  if(ctx&&tracks.some(t=>t.raw))return retempo(old,v);tempo=v;save();if(ctx)resetTransport()};
+  if(ctx&&tracks.some(t=>t.raw))return retempo(old,v);tempo=v;save();bpmUi();if(ctx)resetTransport()};
 // tempo change on a recorded song: each take is re-stretched from its original recording (kept in t.o), never from an earlier
 // stretch, so going back to the recorded tempo gives the untouched take again. The song restarts on beat 1.
 async function retempo(old,v){if(ed)$('edx').click();$('bpm').disabled=true;
