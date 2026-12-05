@@ -8,7 +8,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font:14px system-ui,sans-serif;background:#111;color:#eee;padding:22px 6px 6px;user-select:none;min-height:100dvh;display:flex;flex-direction:column}
 #ui{flex:1;display:flex;flex-direction:column}
-#tracks{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:5px}
+#tracks{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:5px}
 #ver{position:fixed;top:2px;right:6px;font-size:15px;font-weight:bold;color:#fc3;z-index:30}
 .row{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:5px}
 label{font-size:11px;color:#aaa;display:flex;flex-direction:column;gap:1px}
@@ -31,7 +31,7 @@ button:disabled{opacity:.4}
 #beats div.on{background:#fc3}
 .track{background:#1c1c1c;border-radius:8px;padding:5px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .track .row{margin:0;flex-wrap:nowrap}
-.track .main{flex:1;min-height:48px;font-size:16px;padding:10px 6px;position:relative;overflow:hidden}
+.track .main{font-size:14px;padding:8px 6px;position:relative;overflow:hidden}
 .track .main .prog{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.2)}
 .track .main span{position:relative}
 .track.armed .main{background:#a60;animation:blink .6s infinite alternate}
@@ -51,8 +51,11 @@ small{color:#888;font-size:11px}
 .bars:empty{display:none}
 .bars button{min-width:0;padding:6px 0;font-size:11px;border-radius:3px}
 .bars button.sel{background:#2a6}
-.pads{justify-content:space-between}
-.pads button{touch-action:none;width:22%;aspect-ratio:1;padding:0;border-radius:50%;font-size:10px;white-space:nowrap;flex:none}
+/* pads fill what the cell has left: 2x2 with 4 tracks, one row of 4 with more; sized from the pad area itself */
+.pads{flex:1;min-height:40px;container-type:size;display:grid;grid-template-columns:1fr 1fr;place-items:center}
+.pads button{touch-action:none;width:min(47cqw,47cqh);aspect-ratio:1;padding:0;border-radius:50%;font-size:13px;white-space:nowrap}
+.many .pads{grid-template-columns:repeat(4,1fr)}
+.many .pads button{width:min(23cqw,100cqh);font-size:10px}
 .pads .mute{background:#544;border:2px solid #988}
 .pads .rpt{background:#445;border:2px solid #889}
 .mute.on{background:#c22!important}
@@ -67,7 +70,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v40</div>
+<div id="ver">v41</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -79,6 +82,7 @@ small{color:#888;font-size:11px}
   <div class="row"><label>Lat ms<input id="lat" type="number" min="0" max="2500" step="0.1" value="0"></label><button id="calb">Calibrate</button><button id="sync">Clap test</button></div>
   <div class="row"><small id="calst"></small></div>
   <div class="row"><button id="spk">Headphones</button><button id="mode">Trigger: 8-beat count-in</button><button id="snap">Sync 1st beat off</button></div>
+  <div class="row"><label>Tracks<select id="nt"><option>4</option><option>6</option><option>8</option></select></label></div>
   <div class="row"><label style="flex:1">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label></div>
   <div class="row"><select id="mic" title="Microphone"><option>Mic list appears after Start</option></select></div>
   <div class="row" style="display:none"><label style="flex:1">Mic source (try each, keep the clearest)<select id="src"><option value="auto">Automatic</option><option value="mic">Standard mic</option><option value="cam">Camcorder mic</option><option value="voice">Voice recognition</option><option value="raw">Raw (if the phone has it)</option></select></label></div>
@@ -103,13 +107,13 @@ small{color:#888;font-size:11px}
     <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Sync 1st beat</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
 </div>
 <script>
-const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
+const $=id=>document.getElementById(id), S=JSON.parse(localStorage.jammer||'{}');let N=[6,8].includes(S.nt)?S.nt:4;
 // defaults: headphones, sync 1st beat off, 8-beat count-in. Applied once over settings saved before v24.
 if(S.v!=24){if(S.spk&&S.lat!=null){const l=S.lat;S.lat=S.latO;S.latO=l}S.spk=false;S.snap=false;S.bar=true;S.v=24}
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
 const NAT=window.JammerNative;let stopping=false,fillNow=null,fillCal=null,xrSeen=0,pkH=0,pkT=0,latO=S.latO, cal=S.cal, calO=S.calO, calNow=false, calNowO=false, mic, micId=S.mic, clickOn=S.click!==false, snapOn=!!S.snap, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
 const tracks=[];
-const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO,cal,calO,mic:micId,src:$('src').value,v:24});
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO,cal,calO,mic:micId,src:$('src').value,nt:N,v:24});
 $('click').textContent=clickOn?'Click on':'Click off';
 // Android app: mic sound arrives here as base64 16-bit pieces and goes straight to the worklet
 window.jammerPcm=b=>{if(!node)return;const s=atob(b),n=s.length>>1,f=new Float32Array(n);for(let i=0;i<n;i++){let v=s.charCodeAt(2*i)|s.charCodeAt(2*i+1)<<8;if(v>32767)v-=65536;f[i]=v/32768}node.port.postMessage({pcm:f},[f.buffer])};
@@ -328,7 +332,7 @@ $('songs').onchange=async()=>{const name=$('songs').value;if(!name)return;
 function snap(){return{bpm:+$('bpm').value,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted,comp:t.comp,bass:t.bassOn,mid:t.midOn})}}
 // the current jam is kept under a reserved name after every change, and restored on Start after a refresh
 let autoT;const AUTO='(current jam)';function autosave(){clearTimeout(autoT);autoT=setTimeout(()=>idb('readwrite',s=>s.put(snap(),AUTO)),500)}
-function loadSong(d){if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
+function loadSong(d){const m=d.tracks.reduce((a,k,i)=>k?i+1:a,0);if(m>N)setN(m+m%2);if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
   if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}
   $('bpm').value=d.bpm;$('bpb').value=d.bpb;save();resetTransport();song=t0;
   tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.el.querySelector('.bars').innerHTML='';
@@ -375,8 +379,12 @@ function onMsg({data:d}){
     if(!tracks.some(k=>k.raw))song=line/sr;t.raw=d.rec;t.dc=2;t.pre=d.trig;t.shift=0;t.off=Math.round(start-line);t.line=song;t.total=t.n=Math.max(1,Math.round((t.off+t.raw.length)/bf));if(snapOn&&t.pre>=0)snapTake(t);
     setBars(t);
     armed=-1;recFrom=null;bake(t);draw(t);if(pauseAfter){pauseAfter=false;run(false)}}}
-function buildTracks(){for(let i=0;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<button class="main"><div class="prog"></div><span></span></button><div class="row pads"><button class="rpt" data-h="beat">beat</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button></div><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div><div class="fx"><button class="eq" data-b="bass">Bass</button><button class="eq" data-b="mid">Mid</button><button class="cmp">Comp</button><button class="shf">Move</button><button class="clr">Clear</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div>`;
+// track count: grows at once; shrinks only when the tracks to drop are empty
+function setN(n){if(tracks.slice(n).some(t=>t.raw||t.i==armed)){alert(`Clear tracks ${n+1} and up first`);n=N}
+  N=n;$('nt').value=n;save();$('tracks').classList.toggle('many',n>4);if(!ctx)return;while(tracks.length>n)tracks.pop().el.remove();buildTracks()}
+$('nt').onchange=()=>setN(+$('nt').value);$('nt').value=N;$('tracks').classList.toggle('many',N>4);
+function buildTracks(){for(let i=tracks.length;i<N;i++){const el=document.createElement('div');
+  el.innerHTML=`<div class="pads"><button class="rpt" data-h="beat">beat</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button></div><button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div><div class="fx"><button class="eq" data-b="bass">Bass</button><button class="eq" data-b="mid">Mid</button><button class="cmp">Comp</button><button class="shf">Move</button><button class="clr">Clear</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false,comp:false};tracks.push(t);
   // tone: bass = low shelf at 150 Hz, mid = wide bell at 1 kHz; 0 dB when off, +9 dB when on. Chain: gain, bass, mid, then comp or master
   t.bass=ctx.createBiquadFilter();t.bass.type='lowshelf';t.bass.frequency.value=150;t.mid=ctx.createBiquadFilter();t.mid.type='peaking';t.mid.frequency.value=1000;t.mid.Q.value=.7;
