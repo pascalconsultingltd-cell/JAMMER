@@ -40,6 +40,8 @@ button:disabled{opacity:.4}
 .track input[type=range]{flex:1}
 .bv{width:30px}
 small{color:#888;font-size:11px}
+#lat.bad{border-color:#f44;color:#f88}
+#calb{background:#246}
 .bars{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin-top:4px}
 .bars:empty{display:none}
 .bars button{min-width:0;padding:6px 0;font-size:11px;border-radius:3px}
@@ -60,12 +62,13 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v32</div>
+<div id="ver">v33</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90"></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
-  <label>Lat ms<input id="lat" type="number" min="0" max="500" value="0"></label>
-  <button id="sync">Sync test</button>
+  <label>Lat ms<input id="lat" type="number" min="0" max="1000" step="0.1" value="0"></label>
+  <button id="calb">Calibrate</button>
+  <button id="sync">Clap test</button>
   <button id="click">Click on</button>
   <button id="snap">Sync 1st beat off</button>
   <button id="mode">Trigger: 8-beat count-in</button>
@@ -80,6 +83,9 @@ small{color:#888;font-size:11px}
     <button id="savesong" class="big">Save</button>
     <button id="newsong" class="big">New</button>
   </div>
+  <div class="row"><select id="mic" title="Microphone"></select></div>
+  <div class="row"><small id="mici"></small></div>
+  <div class="row"><small id="calst"></small></div>
   <div class="row"><select id="songs"><option value="">Load song…</option></select><button id="delsong">Delete</button></div>
   <div id="trig"><div class="row"><div id="meter"><div id="lvl"></div><div id="thrMark"></div></div></div>
   <div class="row"><label style="flex:1" id="thrL">▲ Trigger threshold — sounds louder than this start recording<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div></div>
@@ -88,33 +94,53 @@ small{color:#888;font-size:11px}
   <div id="lib" style="display:none"><div class="row"><b id="libT" style="flex:1"></b><button id="libX">Cancel</button></div><div id="libL"></div></div>
   <div id="ed" style="display:none"><div class="row"><b id="edT" style="flex:1"></b><small id="edS"></small></div><canvas id="edc"></canvas>
     <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Sync 1st beat</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
-  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Headphones mode records the mic untouched: run Sync test once with them on. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
+  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap again to stop, then pick the bars to loop. Every take starts on beat 1 of track 1. Headphones mode records the mic untouched: hold one earcup on the phone mic and tap Calibrate, again after each Bluetooth reconnect. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Songs are saved in this browser on this phone.</small>
 </div>
 <script>
 const $=id=>document.getElementById(id), N=4, S=JSON.parse(localStorage.jammer||'{}');
 // defaults: headphones, sync 1st beat off, 8-beat count-in. Applied once over settings saved before v24.
 if(S.v!=24){if(S.spk&&S.lat!=null){const l=S.lat;S.lat=S.latO;S.latO=l}S.spk=false;S.snap=false;S.bar=true;S.v=24}
 for(const k of ['bpm','bpb','lat','thr','cvol']) if(S[k]!=null) $(k).value=S[k];
-let latO=S.latO, clickOn=S.click!==false, snapOn=!!S.snap, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
+let latO=S.latO, cal=S.cal, calO=S.calO, calNow=false, calNowO=false, mic, micId=S.mic, clickOn=S.click!==false, snapOn=!!S.snap, barMode=S.bar!==false, recAt, spk=!!S.spk, ctx, node, master, t0, bar, nextBeat, beatN, armed=-1, recFrom, calib, song, onsets, out, calDone, pauseAfter;
 const tracks=[];
-const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO,v:24});
+const save=()=>localStorage.jammer=JSON.stringify({bpm:$('bpm').value,bpb:$('bpb').value,lat:$('lat').value,thr:$('thr').value,cvol:$('cvol').value,click:clickOn,snap:snapOn,bar:barMode,spk,latO,cal,calO,mic:micId,v:24});
 $('click').textContent=clickOn?'Click on':'Click off';
 // speaker mode: the worklet subtracts what the page plays from the mic; switching it on recalibrates
 $('spk').textContent=spk?'Speaker':'Headphones';
 // each mode keeps its own Lat ms: latO holds the other mode's value and is swapped in on a switch
-$('spk').onclick=()=>{spk=!spk;$('spk').textContent=spk?'Speaker':'Headphones';const cur=$('lat').value;if(latO!=null)$('lat').value=latO;latO=cur;save();if(ctx){node.port.postMessage({aec:spk});if(spk)calibrate()}};
-// noise burst through the speaker; cross-correlation with what was sent gives the speaker-to-mic delay
-async function calibrate(){const sr=ctx.sampleRate,n=Math.round(sr*1.2),b=ctx.createBuffer(1,Math.round(sr*.5),sr),c=b.getChannelData(0);
+$('spk').onclick=()=>{spk=!spk;$('spk').textContent=spk?'Speaker':'Headphones';const cur=$('lat').value;if(latO!=null)$('lat').value=latO;latO=cur;
+  [cal,calO]=[calO,cal];[calNow,calNowO]=[calNowO,calNow];save();calLbl();if(ctx){node.port.postMessage({aec:spk});if(spk)calibrate()}};
+// how far Lat ms can be trusted: measured by noise burst this session, measured earlier, clapped, typed, or only the phone's guess
+function calLbl(msg){const e=$('calst'),l=$('lat').value,how={burst:'measured by calibration',clap:'from the clap test (about ±20 ms)',manual:'typed by hand'}[cal];
+  const bad=!cal,old=cal&&!calNow;$('lat').classList.toggle('bad',bad);e.style.color=msg?'#fc3':bad?'#f66':old?'#fc3':'#6c6';
+  e.textContent=msg||(bad?`Lat ${l} ms is only the phone's guess: timing will be off. ${spk?'Switch Speaker off and on':'Hold one earcup on the phone mic and tap Calibrate'}.`
+    :`Lat ${l} ms ${how}`+(old?' in an earlier session. Calibrate again if you use Bluetooth or changed headphones.':' ✓'))}
+calLbl();
+$('calb').onclick=()=>{if(!ctx)return alert('Press Start first');if(armed>=0)return alert('Stop recording first');calibrate()};
+// open the chosen mic with all phone processing off, list the mics, and show what Android really gave
+async function openMic(id){mic?.mediaStream.getTracks().forEach(k=>k.stop());mic?.disconnect();const a={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+  let st;try{st=await navigator.mediaDevices.getUserMedia({audio:id?{...a,deviceId:{exact:id}}:a})}catch(e){if(!id)throw e;st=await navigator.mediaDevices.getUserMedia({audio:a})}
+  mic=ctx.createMediaStreamSource(st);mic.connect(node,0,0);const tr=st.getAudioTracks()[0],g=tr.getSettings();if(micId&&g.deviceId!=micId){calNow=false}micId=g.deviceId;save();await listMics();
+  const on=['echoCancellation','noiseSuppression','autoGainControl'].filter(k=>g[k]),low=g.sampleRate&&g.sampleRate<44100;
+  $('mici').textContent=`Mic: ${tr.label||'default'} · ${g.sampleRate||ctx.sampleRate} Hz`+(on.length?' · phone still applies '+on.join(', '):' · no phone processing')+(low?' · PHONE-CALL QUALITY, pick another mic':'');
+  $('mici').style.color=on.length||low?'#f66':'';calLbl()}
+async function listMics(){const d=(await navigator.mediaDevices.enumerateDevices()).filter(k=>k.kind=='audioinput'),m=$('mic');m.innerHTML='';
+  d.forEach((k,i)=>{const o=document.createElement('option');o.value=k.deviceId;o.textContent=k.label||'Mic '+(i+1);m.append(o)});if(micId)m.value=micId}
+$('mic').onchange=()=>openMic($('mic').value).catch(e=>alert('Mic error: '+e.message));
+navigator.mediaDevices.addEventListener?.('devicechange',()=>{if(ctx)listMics()});
+// noise burst through the speaker or a headphone earcup held on the mic; cross-correlation with what was sent gives the round-trip delay
+async function calibrate(){if(ctx.state!='running')await run(true);const sr=ctx.sampleRate,n=Math.round(sr*1.7),b=ctx.createBuffer(1,Math.round(sr*.5),sr),c=b.getChannelData(0);
   for(let i=0,a=0;i<c.length;i++){a=a*.75+(Math.random()*2-1)*.25;c[i]=a*1.5}
-  $('spk').textContent='Calibrating…';const got=new Promise(r=>calDone=r);calib=true;master.disconnect();await new Promise(r=>setTimeout(r,150));node.port.postMessage({cal:n});
+  calLbl('Calibrating… keep quiet');const got=new Promise(r=>calDone=r);calib=true;master.disconnect();await new Promise(r=>setTimeout(r,150));node.port.postMessage({cal:n});
   const s=ctx.createBufferSource();s.buffer=b;s.connect(out);s.start(ctx.currentTime+.05);
   const {calm,calr}=await got;calib=false;master.connect(out);const q=4,dec=a=>{const o=new Float32Array(a.length/q|0);for(let i=0;i<o.length;i++)o[i]=a[q*i]+a[q*i+1]+a[q*i+2]+a[q*i+3];return o};
   const corr=(m,r,l)=>{let s=0;for(let i=0;i+l<m.length;i++)s+=m[i+l]*r[i];return Math.abs(s)},m=dec(calm),r=dec(calr);
-  let best=0,bl=0,sum=0,cnt=0;for(let l=0;l<sr*.6/q;l++){const v=corr(m,r,l);sum+=v;cnt++;if(v>best){best=v;bl=l}}
+  let best=0,bl=0,sum=0,cnt=0;for(let l=0;l<sr/q;l++){const v=corr(m,r,l);sum+=v;cnt++;if(v>best){best=v;bl=l}}
   const ok=best>8*sum/cnt;best=0;let D=bl*q;for(let l=Math.max(0,D-q);l<=D+q;l++){const v=corr(calm,calr,l);if(v>best){best=v;bl=l}}
-  $('spk').textContent=ok?'Speaker':'Speaker ✗ no calib';if(!ok){node.port.postMessage({D:0});return alert('Calibration failed, so loops are NOT removed from the mic. Turn the phone volume up, keep quiet, then switch Speaker off and on.')}
-  // filter window starts 64 samples before the measured delay; round-trip delay is also the latency to compensate
-  node.port.postMessage({D:Math.max(0,bl-64)});$('lat').value=Math.round(bl/sr*1000);save()}
+  if(!ok){if(spk)node.port.postMessage({D:0});calLbl(spk?'Calibration failed: loops are NOT removed from the mic.':'');
+    return alert(spk?'Calibration failed, so loops are NOT removed from the mic. Turn the phone volume up, keep quiet, then switch Speaker off and on.':'Calibration failed: the mic did not hear the burst. Hold one earcup right against the phone mic, turn the volume up, and tap Calibrate again.')}
+  // speaker mode: filter window starts 64 samples before the measured delay. The round-trip delay is the latency to compensate
+  if(spk)node.port.postMessage({D:Math.max(0,bl-64)});$('lat').value=(bl/sr*1000).toFixed(1);cal='burst';calNow=true;save();calLbl()}
 // suspend freezes the audio clock: loops, click and mic pause and resume exactly where they were
 async function run(on){await(on?ctx.resume():ctx.suspend());$('stop').textContent=on?'Pause all':'Play all';$('stop').style.background=on?'#a22':'#2a6'}
 // sync 1st beat: rotate a take so where its first note really starts lands on beat 1
@@ -279,7 +305,9 @@ function tap(i){const prev=armed;if(ctx.state!='running')run(true);
   if(armed==i&&recFrom!=null)return node.port.postMessage({stop:1});
   if(armed>=0){armed=-1;node.port.postMessage({arm:false})}
   if(prev!=i){armed=i;recFrom=null;const sr=ctx.sampleRate,m={arm:true,thr:+$('thr').value};
-    if(barMode){const k=Math.ceil((ctx.currentTime+.05-t0)/bar);recAt=t0+(k+Math.ceil(8/+$('bpb').value))*bar;
+    // count-in: 8 beats, ending on a bar line; with a song, ending where its longest loop restarts, so the take lands where it was played
+    if(barMode){const spb=60/+$('bpm').value,rec=tracks.filter(k=>k.raw),Ls=rec.length?Math.max(...rec.map(k=>k.n))*bar:bar,o=rec.length?song:t0;
+      recAt=o+Math.ceil((ctx.currentTime+.05+8*spb-o)/Ls-1e-9)*Ls;
       m.at=Math.round(recAt*sr)+Math.round(+$('lat').value*sr/1000)-Math.round(.15*sr)}
     node.port.postMessage(m)}
   if(prev>=0)draw(tracks[prev]);draw(tracks[i])}
@@ -333,8 +361,8 @@ $('start').onclick=async()=>{
     // everything audible goes through out, which also feeds the worklet as the echo reference
     out=ctx.createGain();out.connect(ctx.destination);out.connect(node,0,1);
     master=ctx.createDynamicsCompressor();master.threshold.value=-6;master.knee.value=0;master.ratio.value=20;master.attack.value=.002;master.release.value=.1;master.connect(out);
-    ctx.createMediaStreamSource(await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})).connect(node,0,0);
-    if(!S.lat){$('lat').value=Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+20;save()}
+    await openMic(micId);
+    if(!S.lat){$('lat').value=Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+20;cal=null;save();calLbl()}
     navigator.wakeLock?.request('screen').catch(()=>{});
     $('start').style.display='none';$('ui').style.display='';buildTracks();resetTransport();setInterval(scheduler,25);listSongs();const j=await idb('readonly',s=>s.get(AUTO));if(j?.tracks.some(k=>k))loadSong(j);if(spk)calibrate()}
   catch(e){alert('Mic/audio error: '+e.message)}};
@@ -365,18 +393,18 @@ $('bp').onclick=()=>edSet(ed.shift+60/+$('bpm').value*ctx.sampleRate);
 $('b0').onclick=()=>edSet(0);
 $('bs').onclick=()=>{if(ed.pre<0)return alert('No note found in this take');snapTake(ed);edSet(ed.shift)};
 $('edx').onclick=()=>{$('ed').style.display='none';ed=null};
-$('lat').onchange=$('cvol').onchange=save;
+$('cvol').onchange=save;$('lat').onchange=()=>{cal='manual';calNow=true;save();calLbl()};
 // sync test: clap along with 8 clicks; the average delay from beat to detected clap is the latency to compensate
 $('sync').onclick=async()=>{if(!ctx)return alert('Press Start first');if(armed>=0)return alert('Stop recording first');
   if(ctx.state!='running')await run(true);const was=clickOn,spb=60/+$('bpm').value,end=ctx.currentTime+8.5*spb;clickOn=true;onsets=[];
   node.port.postMessage({tap:true});$('sync').textContent='Clap ×8';$('sync').style.background='#a60';
   while(ctx.currentTime<end+.4)await new Promise(r=>setTimeout(r,50));
-  node.port.postMessage({tap:false});clickOn=was;$('sync').textContent='Sync test';$('sync').style.background='';
+  node.port.postMessage({tap:false});clickOn=was;$('sync').textContent='Clap test';$('sync').style.background='';
   // average each clap's position within the beat as an angle, so slightly early claps don't wrap to a full beat late
   const n=onsets.length;let x=0,y=0;for(const f of onsets){const a=2*Math.PI*(f/ctx.sampleRate-t0)/spb;x+=Math.cos(a);y+=Math.sin(a)}onsets=null;
   if(n<4)return alert(`Only ${n} claps heard: clap louder or lower the threshold`);
   let dl=(Math.atan2(y,x)/(2*Math.PI)*spb+spb)%spb;if(dl>.8*spb)dl=0;
-  $('lat').value=Math.round(dl*1000);save();alert(`Latency set to ${$('lat').value} ms (${n} claps)`)};
+  $('lat').value=Math.round(dl*1000);cal='clap';calNow=true;save();calLbl();alert(`Latency set to ${$('lat').value} ms (${n} claps)`)};
 $('thr').oninput=()=>{save();$('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';node?.port.postMessage({thr:+$('thr').value})};
 $('thrMark').style.left=Math.min(100,$('thr').value*100)+'%';
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.wakeLock?.request('screen').catch(()=>{})});
