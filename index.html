@@ -82,7 +82,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v48</div>
+<div id="ver">v49</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -96,7 +96,7 @@ small{color:#888;font-size:11px}
   <div class="row"><label>Lat ms<input id="lat" type="number" min="0" max="2500" step="0.1" value="0"></label><button id="calb">Calibrate</button><button id="sync">Clap test</button></div>
   <div class="row"><small id="calst"></small></div>
   <div class="row"><button id="spk">Headphones</button><button id="mode">Trigger: 8-beat count-in</button><button id="snap">Sync 1st beat off</button></div>
-  <div class="row"><button id="srp"></button></div>
+  <div class="row"><button id="srp"></button><button id="rl">Reload app</button></div>
   <div class="row"><label>Tracks<select id="nt"><option>4</option><option>6</option><option>8</option></select></label></div>
   <div class="row"><label style="flex:1">Click vol<input id="cvol" type="range" min="0" max="1" step="0.02" value="0.15"></label></div>
   <div class="row"><select id="mic" title="Microphone"><option>Mic list appears after Start</option></select></div>
@@ -133,7 +133,7 @@ $('click').textContent=clickOn?'Click on':'Click off';
 // the sight-reading page lives next to this one; the jam is autosaved, and the app's mic is stopped on the way out
 $('sr').onclick=()=>location.href='../SIGHTREADING/';addEventListener('pagehide',()=>NAT?.stop());
 // both pages are on one site and share storage, so the sight-reading page's switch for its extra tabs can be set from here
-const srp=f=>{if(f)localStorage.noteTrainerPrivate=localStorage.noteTrainerPrivate!='true';$('srp').textContent='Sight-reading: my tabs '+(localStorage.noteTrainerPrivate=='true'?'on':'off')};srp();$('srp').onclick=()=>srp(1);
+const srp=f=>{if(f)localStorage.noteTrainerPrivate=localStorage.noteTrainerPrivate!='true';$('srp').textContent='Sight-reading: my tabs '+(localStorage.noteTrainerPrivate=='true'?'on':'off')};srp();$('rl').onclick=()=>location.reload();$('srp').onclick=()=>srp(1);
 // Android app: mic sound arrives here as base64 16-bit pieces and goes straight to the worklet
 window.jammerPcm=b=>{if(!node)return;const s=atob(b),n=s.length>>1,f=new Float32Array(n);for(let i=0;i<n;i++){let v=s.charCodeAt(2*i)|s.charCodeAt(2*i+1)<<8;if(v>32767)v-=65536;f[i]=v/32768}node.port.postMessage({pcm:f},[f.buffer])};
 // (re)start the app's mic with the chosen source; the buffer starts afresh, so the old calibration no longer holds
