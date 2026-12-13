@@ -16,6 +16,7 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -49,7 +50,12 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         // always fetch the page fresh, so a page update shows the next time the app opens
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        web.setWebChromeClient(new WebChromeClient());
+        // the sight-reading page listens through the browser mic: only our own pages may have it
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest r) {
+                if (HOST.equals(r.getOrigin().getHost())) r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else r.deny();
+            }
+        });
         // only the Jammer page may run inside the app (it can reach the mic bridge); any other link opens outside
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -66,8 +72,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() { running = false; super.onDestroy(); }
 
-    // Back would close the app and stop the jam: send it to the background instead
-    @Override public void onBackPressed() { moveTaskToBack(true); }
+    // Back returns from the sight-reading page to Jammer. On Jammer it would close the app and stop the jam: send it to the background instead
+    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
 
     static String typeName(int t) {
         switch (t) {
