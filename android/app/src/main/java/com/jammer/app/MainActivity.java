@@ -17,6 +17,7 @@ import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -37,6 +38,7 @@ public class MainActivity extends Activity {
     volatile boolean running;
     volatile AudioRecord cur;
     String source = "";
+    ValueCallback<Uri[]> pick;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -55,6 +57,13 @@ public class MainActivity extends Activity {
             @Override public void onPermissionRequest(PermissionRequest r) {
                 if (HOST.equals(r.getOrigin().getHost())) r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else r.deny();
             }
+            // a file input on the page (the guitar tabs file) opens Android's file picker
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (pick != null) pick.onReceiveValue(null);
+                try { startActivityForResult(p.createIntent(), 2); } catch (Exception e) { pick = null; return false; }
+                pick = cb;
+                return true;
+            }
         });
         // only the Jammer page may run inside the app (it can reach the mic bridge); any other link opens outside
         web.setWebViewClient(new WebViewClient() {
@@ -68,6 +77,10 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
         web.loadUrl(URL);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 2 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; }
     }
 
     @Override protected void onDestroy() { running = false; super.onDestroy(); }
