@@ -68,8 +68,9 @@ public class MainActivity extends Activity {
         // only the Jammer page may run inside the app (it can reach the mic bridge); any other link opens outside
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                if (HOST.equals(r.getUrl().getHost())) return false;
-                startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                // a frame inside our page (the guitar tabs, a blob: address) is not a link: sending it outside crashed the app
+                if (!r.isForMainFrame() || HOST.equals(r.getUrl().getHost())) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) { }
                 return true;
             }
         });
