@@ -58,10 +58,13 @@ small{color:#888;font-size:11px}
 .bars button.frm{background:#36a}
 .bars button.pre{opacity:.3}
 /* pads fill what the cell has left: 2x2 with 4 tracks, one row of 4 with more; sized from the pad area itself */
-.pads{flex:1;min-height:40px;container-type:size;display:grid;grid-template-columns:1fr 1fr;place-items:center}
+.pads{flex:1;min-height:40px;container-type:size;display:grid;grid-template-columns:1fr 1fr;place-items:center;position:relative}
 .pads button{touch-action:none;width:min(47cqw,47cqh);aspect-ratio:1;padding:0;border-radius:50%;font-size:13px;white-space:nowrap}
-.many .pads{grid-template-columns:repeat(4,1fr)}
-.many .pads button{width:min(23cqw,100cqh);font-size:10px}
+.many .pads{grid-template-columns:repeat(5,1fr)}
+.many .pads button{width:min(19cqw,100cqh);font-size:10px}
+.pads .solo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(26cqw,26cqh);font-size:11px;background:#254;border:2px solid #8a9}
+.many .pads .solo{position:static;transform:none;width:min(19cqw,100cqh)}
+.solo.on{background:#2a6!important}
 .pads .mute{background:#544;border:2px solid #988}
 .pads .rpt{background:#445;border:2px solid #889}
 .mute.on{background:#c22!important}
@@ -84,7 +87,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v51</div>
+<div id="ver">v52</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -372,6 +375,7 @@ const AMT={comp:.6,rev:.5};
 function setDyn(t,k,on,a){t[k]=on;if(a!=null)t.amt={...t.amt,[k]:a};let n=t.eq[4];n.disconnect();t.mk.disconnect();if(t.comp){n.connect(t.cmp);n=t.mk}n.connect(master);n.connect(t.rv);
   t.cmp.threshold.value=-40*t.amt.comp;t.mk.gain.value=10**(t.amt.comp/2);t.rv.gain.value=t.rev?2.5*t.amt.rev:0;t.el.querySelector(`.fxr[data-k=${k}]`).value=t.amt[k]*100;
   t.el.querySelector(`.dyn[data-k=${k}]`).classList.toggle('on',on);autosave()}
+function solo(){const any=tracks.some(k=>k.solo);for(const k of tracks)k.gain.gain.value=(any?k.solo:!k.muted||k.hold)?+k.el.querySelector('input').value:0}
 function setMute(t,m){t.muted=m;t.gain.gain.value=m?0:+t.el.querySelector('input').value;draw(t)}
 // bar buttons pick the loop's last bar; the blue one steps its first bar (1, 2, 3... then back to 1) and keeps the last bar when it can
 function setBars(t){t.el.querySelector('.bars').innerHTML='<button class="frm"></button>'+Array.from({length:Math.min(t.total,32)},(_,k)=>`<button>${k+1}</button>`).join('');
@@ -445,7 +449,7 @@ function setN(n){if(tracks.slice(n).some(t=>t.raw||t.i==armed)){alert(`Clear tra
   N=n;$('nt').value=n;save();$('tracks').classList.toggle('many',n>4);if(!ctx)return;while(tracks.length>n)tracks.pop().el.remove();buildTracks()}
 $('nt').onchange=()=>setN(+$('nt').value);$('nt').value=N;$('tracks').classList.toggle('many',N>4);
 function buildTracks(){for(let i=tracks.length;i<N;i++){const el=document.createElement('div');
-  el.innerHTML=`<div class="pads"><button class="rpt" data-h="end">end</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button></div><button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div><div class="fx"><button class="eqb">EQ</button><button class="dyn" data-k="comp">Comp</button><button class="dyn" data-k="rev">Reverb</button><button class="shf">Move</button><button class="clr">Clear</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div><div class="eqp"><div class="row"><b style="flex:1">T${i+1} EQ + FX</b><button class="eqx" style="background:#2a6">Done</button></div><select><option value="">Custom</option>${Object.keys(EQP).map(k=>`<option>${k}</option>`).join('')}</select>${EQN.map(n=>`<label><small>${n}</small><input type="range" class="eqr" min="-12" max="12" step="1" value="0"></label>`).join('')}${['comp','rev'].map(k=>`<label><small>${k=='rev'?'Reverb':'Comp'}</small><input type="range" class="fxr" data-k="${k}" min="5" max="100" step="5"></label>`).join('')}<label><small>Voice</small><input type="range" class="vox" min="-6" max="6" step="1" value="0"></label></div>`;
+  el.innerHTML=`<div class="pads"><button class="rpt" data-h="end">end</button><button class="rpt" data-h="bar">bar 1</button><button class="rpt" data-h="roll">roll</button><button class="mute">mute</button><button class="solo">solo</button></div><button class="main"><div class="prog"></div><span></span></button><div class="bars"></div><div class="row"><small class="bv">×1</small><input type="range" min="0" max="20" step="0.5" value="1"></div><div class="fx"><button class="eqb">EQ</button><button class="dyn" data-k="comp">Comp</button><button class="dyn" data-k="rev">Reverb</button><button class="shf">Move</button><button class="clr">Clear</button><button class="tsv">Save</button><button class="tld">Load</button><button class="wav">WAV</button></div><div class="eqp"><div class="row"><b style="flex:1">T${i+1} EQ + FX</b><button class="eqx" style="background:#2a6">Done</button></div><select><option value="">Custom</option>${Object.keys(EQP).map(k=>`<option>${k}</option>`).join('')}</select>${EQN.map(n=>`<label><small>${n}</small><input type="range" class="eqr" min="-12" max="12" step="1" value="0"></label>`).join('')}${['comp','rev'].map(k=>`<label><small>${k=='rev'?'Reverb':'Comp'}</small><input type="range" class="fxr" data-k="${k}" min="5" max="100" step="5"></label>`).join('')}<label><small>Voice</small><input type="range" class="vox" min="-6" max="6" step="1" value="0"></label></div>`;
   $('tracks').append(el);const t={i,el,gain:ctx.createGain(),muted:false,comp:false,vox:0};tracks.push(t);
   // tone: low shelf, three wide bells, high shelf, in a row after the boost
   t.eq=EQF.map((f,k)=>{const b=ctx.createBiquadFilter();b.type=k==0?'lowshelf':k==4?'highshelf':'peaking';b.frequency.value=f;b.Q.value=.9;return b});
@@ -469,6 +473,9 @@ function buildTracks(){for(let i=tracks.length;i<N;i++){const el=document.create
   // boost up to ×20; the master limiter keeps it from clipping
   el.querySelector('input').oninput=e=>{el.querySelector('.bv').textContent='×'+e.target.value;if(!t.muted)t.gain.gain.value=+e.target.value;autosave()};
   el.querySelector('.mute').onclick=()=>setMute(t,!t.muted);
+  // hold solo: only this track is heard, even if muted; release: every track back to its own mute and boost
+  const so=el.querySelector('.solo');so.onpointerdown=e=>{if(!t.src)return;so.setPointerCapture(e.pointerId);t.solo=true;so.classList.add('on');solo()};
+  so.onpointerup=so.onpointercancel=()=>{t.solo=false;so.classList.remove('on');solo()};so.oncontextmenu=e=>e.preventDefault();
   el.querySelector('.shf').onclick=()=>openEd(t);
   // hold a pad: its figure plays, heard even if the track is muted; release: back where the song is, muted again
   el.querySelectorAll('.rpt').forEach(rp=>{rp.onpointerdown=e=>{if(!t.src)return;rp.setPointerCapture(e.pointerId);t.hold=rp;rp.classList.add('on');t.gain.gain.value=+el.querySelector('input').value;
