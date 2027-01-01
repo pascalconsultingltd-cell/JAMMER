@@ -91,6 +91,7 @@ small{color:#888;font-size:11px}
 #dkG{display:grid;gap:2px;position:relative;margin-bottom:6px}
 #dkG i{background:#2a2a2a;border-radius:2px}
 #dkG i.b{background:#444}
+#dkG u{grid-column:1/-1;text-decoration:none;font-size:10px;line-height:16px;text-align:center;color:#9bd;background:#223;border-radius:3px}
 #dkH{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.18);pointer-events:none}
 #dkP button{height:52px;touch-action:none;padding:0;font-size:13px}
 #dkP button.on{filter:brightness(1.8)}
@@ -100,7 +101,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v56</div>
+<div id="ver">v57</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -121,7 +122,7 @@ small{color:#888;font-size:11px}
   <div class="row" style="display:none"><label style="flex:1">Mic source (try each, keep the clearest)<select id="src"><option value="auto">Automatic</option><option value="mic">Standard mic</option><option value="cam">Camcorder mic</option><option value="voice">Voice recognition</option><option value="raw">Raw (if the phone has it)</option></select></label></div>
   <div class="row"><small id="mici"></small></div>
   <div class="row"><label style="flex:1" id="thrL">▲ Trigger threshold — sounds louder than this start recording<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div>
-  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap the Trigger button to choose 8 beats, 4 beats or sound. Tap again to stop, then pick the last bar of the loop; the blue ▸ button picks its first bar. Drums opens a drum kit on the track: tap the grid to place a hit on a 1/16 note (one row per sound, lighter cells are the beats, every bar of the loop shown one under the other), or tap Rec and play the pads; those hits snap to 1/16 notes. Each sound has a volume knob: drag it up or down. Nothing of it goes through the mic. EQ opens the track's tone panel; its Voice slider makes a voice deeper (left) or thinner (right) on the same notes. Every take starts on beat 1 of track 1. Headphones mode records the mic untouched: hold one earcup on the phone mic and tap Calibrate, again after each Bluetooth reconnect. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Change BPM after recording and the whole song follows at the same pitch. Songs are saved in this browser on this phone.</small>
+  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap the Trigger button to choose 8 beats, 4 beats or sound. Tap again to stop, then pick the last bar of the loop; the blue ▸ button picks its first bar. Drums opens a drum kit on the track: tap the grid to place a hit on a 1/16 note (one row per sound, lighter cells are the beats, every bar of the loop shown one under the other; the strip between two bars copies the upper one into the lower one), or tap Rec and play the pads; those hits snap to 1/16 notes. Each sound has a volume knob: drag it up or down. Nothing of it goes through the mic. EQ opens the track's tone panel; its Voice slider makes a voice deeper (left) or thinner (right) on the same notes. Every take starts on beat 1 of track 1. Headphones mode records the mic untouched: hold one earcup on the phone mic and tap Calibrate, again after each Bluetooth reconnect. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Change BPM after recording and the whole song follows at the same pitch. Songs are saved in this browser on this phone.</small>
 </div>
 <button id="start">Start</button>
 <div id="ui" style="display:none">
@@ -532,10 +533,11 @@ function drumHit(p){const t=dk,now=ctx.currentTime;if(ctx.state!='running')run(t
   if(!d.hits.some(h=>h[0]==p&&h[1]==b))d.hits.push([p,b]);dkDraw();
   dkDue=Math.max(dkDue,now+spb/8+s.buffer.duration+.02);clearTimeout(dkT);dkT=setTimeout(()=>{dkDue=0;if(t.dr)drumRaw(t)},(dkDue-now)*1000)}
 function dkDraw(){const bpb=+$('bpb').value,n=bpb*4,N=+$('dkB').value,h=dk.dr?.hits||[],H=N>2?13:N>1?18:26;$('dkG').style.gridTemplateColumns=`repeat(${n},1fr)`;
-  $('dkG').innerHTML=Array.from({length:N},(_,r)=>kit.map((k,p)=>Array.from({length:n},(_,c)=>`<i class="${c%4?'':'b'}" style="height:${H}px;${r&&!p?'margin-top:6px;':''}${h.some(x=>x[0]==p&&x[1]==r*bpb+c/4)?'background:'+k.c:''}"></i>`).join('')).join('')).join('')+`<div id="dkH" style="width:${100/n}%;height:${100/N}%;display:none"></div>`}
-$('dkG').onclick=e=>{const i=[...$('dkG').children].indexOf(e.target),bpb=+$('bpb').value,n=bpb*4;if(i<0||e.target.id)return;
-  const p=(i/n|0)%8,b=(i/n/8|0)*bpb+i%n/4,d=dk.dr||(dk.dr={bars:+$('dkB').value,hits:[]}),k=d.hits.findIndex(h=>h[0]==p&&h[1]==b);clearTimeout(dkT);dkDue=0;
-  if(k<0){d.hits.push([p,b]);dkSnd(p)}else d.hits.splice(k,1);if(d.hits.length)drumRaw(dk);else dk.el.querySelector('.clr').click();dkDraw()};
+  $('dkG').innerHTML=Array.from({length:N},(_,r)=>(r?`<u data-r="${r}">▼ copy bar ${r} into bar ${r+1}</u>`:'')+kit.map((k,p)=>Array.from({length:n},(_,c)=>`<i class="${c%4?'':'b'}" style="height:${H}px;${h.some(x=>x[0]==p&&x[1]==r*bpb+c/4)?'background:'+k.c:''}"></i>`).join('')).join('')).join('')+`<div id="dkH" style="width:${100/n}%;height:${8*H+14}px;display:none"></div>`}
+// the strip between two bars copies the bar above it over the bar below
+$('dkG').onclick=e=>{const i=[...$('dkG').querySelectorAll('i')].indexOf(e.target),bpb=+$('bpb').value,n=bpb*4,r=+e.target.dataset?.r;if(i<0&&!(r&&dk.dr))return;
+  const p=(i/n|0)%8,b=(i/n/8|0)*bpb+i%n/4,d=dk.dr||(dk.dr={bars:+$('dkB').value,hits:[]}),k=d.hits.findIndex(h=>h[0]==p&&h[1]==b),at=h=>h[1]/bpb|0;clearTimeout(dkT);dkDue=0;
+  if(r)d.hits=d.hits.filter(h=>at(h)!=r).concat(d.hits.filter(h=>at(h)==r-1).map(h=>[h[0],h[1]+bpb]));else if(k<0){d.hits.push([p,b]);dkSnd(p)}else d.hits.splice(k,1);if(d.hits.length)drumRaw(dk);else dk.el.querySelector('.clr').click();dkDraw()};
 // the light column is the 1/16 now playing, in its bar
 // a knob per sound, as on a pad controller: drag up or down, 0 to x2, straight up = x1. Kept with the track (t.dv)
 let kn=null;const knobs=()=>[...$('dkK').querySelectorAll('b')];
@@ -544,7 +546,7 @@ $('dkK').onpointermove=e=>{if(!kn)return;const v=Math.max(0,Math.min(2,kn.v+(kn.
 $('dkK').onpointerup=$('dkK').onpointercancel=()=>{if(!kn)return;kn=null;if(dk.dr)drumRaw(dk);autosave()};
 function openDk(t){dk=t;$('dk').style.display='';$('dkT').textContent=`T${t.i+1} drums`;$('dkB').value=t.dr?.bars||1;dkDraw();
   $('dkK').innerHTML=kit.map((k,p)=>`<div><b style="border-color:${k.c};transform:rotate(${((t.dv?.[p]??1)-1)*135}deg)"></b>${k.n}</div>`).join('');clearInterval(dkI);
-  dkI=setInterval(()=>{const H=$('dkH'),bpb=+$('bpb').value,b=dkPos();H.style.display=ctx.state=='running'?'':'none';H.style.top=(b/bpb|0)/+$('dkB').value*100+'%';H.style.left=Math.floor(b%bpb*4)/(bpb*4)*100+'%'},40)}
+  dkI=setInterval(()=>{const H=$('dkH'),bpb=+$('bpb').value,b=dkPos();H.style.display=ctx.state=='running'?'':'none';H.style.top=$('dkG').querySelectorAll('i')[(b/bpb|0)*32*bpb].offsetTop+'px';H.style.left=Math.floor(b%bpb*4)/(bpb*4)*100+'%'},40)}
 $('dkR').onclick=()=>{dkRec=!dkRec;$('dkR').textContent=dkRec?'Rec ON':'Rec off';$('dkR').classList.toggle('on',dkRec)};
 $('dkB').onchange=()=>{if(dk.dr){dk.dr.bars=+$('dkB').value;drumRaw(dk)}dkDraw()};
 $('dkU').onclick=()=>{const d=dk.dr;if(!d)return;clearTimeout(dkT);dkDue=0;d.hits.pop();if(d.hits.length)drumRaw(dk);else dk.el.querySelector('.clr').click();dkDraw()};
