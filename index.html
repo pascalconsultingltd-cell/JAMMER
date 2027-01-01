@@ -83,6 +83,9 @@ small{color:#888;font-size:11px}
 #lib{position:fixed;left:5%;right:5%;top:15%;max-height:70%;overflow:auto;background:#222;border:2px solid #555;border-radius:8px;padding:8px;z-index:9}
 #lib .row button:first-child{flex:1;text-align:left}
 #ed,#dk{position:fixed;left:0;right:0;bottom:0;background:#1c1c1c;border-top:2px solid #444;padding:6px}
+#dkK{display:grid;grid-template-columns:repeat(8,1fr);margin-bottom:6px;touch-action:none;font-size:9px;color:#aaa;text-align:center;white-space:nowrap}
+#dkK b{display:block;width:32px;height:32px;margin:0 auto 2px;border-radius:50%;border:3px solid;background:#222;position:relative}
+#dkK b::after{content:'';position:absolute;left:50%;top:2px;width:2px;height:11px;margin-left:-1px;background:#fff}
 #dkP{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
 #dk{max-height:100dvh;overflow:auto}
 #dkG{display:grid;gap:2px;position:relative;margin-bottom:6px}
@@ -97,7 +100,7 @@ small{color:#888;font-size:11px}
 </style>
 </head>
 <body>
-<div id="ver">v55</div>
+<div id="ver">v56</div>
 <div class="row">
   <label>BPM<input id="bpm" type="number" min="40" max="240" value="90" readonly></label>
   <label>Beats<input id="bpb" type="number" min="2" max="12" value="4"></label>
@@ -118,7 +121,7 @@ small{color:#888;font-size:11px}
   <div class="row" style="display:none"><label style="flex:1">Mic source (try each, keep the clearest)<select id="src"><option value="auto">Automatic</option><option value="mic">Standard mic</option><option value="cam">Camcorder mic</option><option value="voice">Voice recognition</option><option value="raw">Raw (if the phone has it)</option></select></label></div>
   <div class="row"><small id="mici"></small></div>
   <div class="row"><label style="flex:1" id="thrL">▲ Trigger threshold — sounds louder than this start recording<input id="thr" type="range" min="0.005" max="1" step="0.005" value="0.08"></label></div>
-  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap the Trigger button to choose 8 beats, 4 beats or sound. Tap again to stop, then pick the last bar of the loop; the blue ▸ button picks its first bar. Drums opens a drum kit on the track: tap the grid to place a hit on a 1/16 note (one row per sound, lighter cells are the beats, every bar of the loop shown one under the other), or tap Rec and play the pads; those hits snap to 1/16 notes. Nothing of it goes through the mic. EQ opens the track's tone panel; its Voice slider makes a voice deeper (left) or thinner (right) on the same notes. Every take starts on beat 1 of track 1. Headphones mode records the mic untouched: hold one earcup on the phone mic and tap Calibrate, again after each Bluetooth reconnect. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Change BPM after recording and the whole song follows at the same pitch. Songs are saved in this browser on this phone.</small>
+  <small>Tap a track to arm. Trigger: 8-beat count-in counts 8 beats then records from bar 1; Trigger: sound records from your first note. Tap the Trigger button to choose 8 beats, 4 beats or sound. Tap again to stop, then pick the last bar of the loop; the blue ▸ button picks its first bar. Drums opens a drum kit on the track: tap the grid to place a hit on a 1/16 note (one row per sound, lighter cells are the beats, every bar of the loop shown one under the other), or tap Rec and play the pads; those hits snap to 1/16 notes. Each sound has a volume knob: drag it up or down. Nothing of it goes through the mic. EQ opens the track's tone panel; its Voice slider makes a voice deeper (left) or thinner (right) on the same notes. Every take starts on beat 1 of track 1. Headphones mode records the mic untouched: hold one earcup on the phone mic and tap Calibrate, again after each Bluetooth reconnect. Speaker mode calibrates with a noise burst, then subtracts loops and click from the mic; keep the phone still. Change BPM after recording and the whole song follows at the same pitch. Songs are saved in this browser on this phone.</small>
 </div>
 <button id="start">Start</button>
 <div id="ui" style="display:none">
@@ -136,7 +139,7 @@ small{color:#888;font-size:11px}
   <div id="lib" style="display:none"><div class="row"><b id="libT" style="flex:1"></b><button id="libX">Cancel</button></div><div id="libL"></div></div>
   <div id="ed" style="display:none"><div class="row"><b id="edT" style="flex:1"></b><small id="edS"></small></div><canvas id="edc"></canvas>
     <div class="row"><button id="zo">Zoom −</button><button id="zi">Zoom +</button><button id="bm">−1 beat</button><button id="bp">+1 beat</button><button id="b0">Reset</button><button id="bs">Sync 1st beat</button><button id="edx" style="margin-left:auto;background:#2a6">Done</button></div></div>
-  <div id="dk" style="display:none"><div class="row"><b id="dkT" style="flex:1"></b><select id="dkB"><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select><button id="dkR">Rec off</button><button id="dkU">Undo</button><button id="dkC">Clear</button><button id="dkX" style="background:#2a6">Done</button></div><div id="dkG"></div><div id="dkP"></div></div>
+  <div id="dk" style="display:none"><div class="row"><b id="dkT" style="flex:1"></b><select id="dkB"><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select><button id="dkR">Rec off</button><button id="dkU">Undo</button><button id="dkC">Clear</button><button id="dkX" style="background:#2a6">Done</button></div><div id="dkG"></div><div id="dkK"></div><div id="dkP"></div></div>
 </div>
 <script>
 const $=id=>document.getElementById(id), S=JSON.parse(localStorage.jammer||'{}');let N=[6,8].includes(S.nt)?S.nt:4;
@@ -350,7 +353,7 @@ function loadTrack(t,k){if(armed==t.i){armed=-1;recFrom=null;node.port.postMessa
   if(!tracks.some(x=>x.raw&&x!=t)){$('bpm').value=tempo=k.bpm;$('bpb').value=k.bpb;save();resetTransport();song=t0}
   else if(k.bpm!=tempo||k.bpb!=+$('bpb').value)alert(`Saved at ${k.bpm} bpm, ${k.bpb} beats; this song is ${$('bpm').value} bpm, ${$('bpb').value} beats: timing will not match`);
   if(k.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
-  const inp=t.el.querySelector('input');Object.assign(t,{raw:k.raw,dc:spk?2:k.dc,off:k.off,pre:k.pre||Math.round(k.sr*.02),shift:k.shift||0,n:k.n,b:k.b||0,total:k.total,line:song,o:k.o||null,dr:k.dr||null});voxSet(t,k.vox||0);
+  const inp=t.el.querySelector('input');Object.assign(t,{raw:k.raw,dc:spk?2:k.dc,off:k.off,pre:k.pre||Math.round(k.sr*.02),shift:k.shift||0,n:k.n,b:k.b||0,total:k.total,line:song,o:k.o||null,dr:k.dr||null,dv:k.dv||null});voxSet(t,k.vox||0);
   if(k.dc!=2&&spk)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/k.bpm*ctx.sampleRate,k.bpb);inp.value=k.vol;t.el.querySelector('.bv').textContent='×'+k.vol;
   setBars(t);bake(t);setDyn(t,'comp',!!k.comp,(k.amt||AMT).comp);setDyn(t,'rev',!!k.rev,(k.amt||AMT).rev);setEq(t,eqOf(k));setMute(t,false)}
 // click removal on a finished take: a click sits at the same spot in every beat while the playing changes, so the
@@ -405,20 +408,20 @@ $('savesong').onclick=async()=>{if(!tracks.some(t=>t.raw))return alert('Nothing 
 $('songs').onchange=async()=>{const name=$('songs').value;if(!name)return;
   if(tracks.some(t=>t.raw)&&!confirm(`Load "${name}"? The current song is replaced.`))return listSongs('');
   loadSong(await idb('readonly',s=>s.get(name)))};
-function snap(){return{bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,b:t.b,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted,comp:t.comp,rev:t.rev,amt:t.amt,eq:t.eqg,vox:t.vox,o:t.o,dr:t.dr})}}
+function snap(){return{bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,tracks:tracks.map(t=>t.raw&&{raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,b:t.b,total:t.total,vol:+t.el.querySelector('input').value,muted:t.muted,comp:t.comp,rev:t.rev,amt:t.amt,eq:t.eqg,vox:t.vox,o:t.o,dr:t.dr,dv:t.dv})}}
 // the current jam is kept under a reserved name after every change, and restored on Start after a refresh
 let autoT;const AUTO='(current jam)';function autosave(){if(tracks.length<N)return;clearTimeout(autoT);autoT=setTimeout(()=>idb('readwrite',s=>s.put(snap(),AUTO)),500)}
 function loadSong(d){const m=d.tracks.reduce((a,k,i)=>k?i+1:a,0);if(m>N)setN(m+m%2);if(d.sr!=ctx.sampleRate)alert('Saved at another sample rate: pitch will be off');
   if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}
   $('bpm').value=tempo=d.bpm;$('bpb').value=d.bpb;save();resetTransport();song=t0;
-  tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.dr=k?.dr||null;t.el.querySelector('.bars').innerHTML='';voxSet(t,k?.vox||0);
+  tracks.forEach((t,i)=>{const k=d.tracks[i],inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=null;t.dr=k?.dr||null;t.dv=k?.dv||null;t.el.querySelector('.bars').innerHTML='';voxSet(t,k?.vox||0);
     inp.value=k?k.vol:1;t.el.querySelector('.bv').textContent='×'+inp.value;
     if(k){Object.assign(t,{raw:k.raw,dc:spk?2:k.dc,off:k.off,pre:k.pre||Math.round(d.sr*.02),shift:k.shift||0,n:k.n,b:k.b||0,total:k.total,line:song,o:k.o||null});
       if(k.dc!=2&&spk)declick(t.raw,Math.round(song*ctx.sampleRate)+t.off,Math.round(t0*ctx.sampleRate),60/d.bpm*ctx.sampleRate,d.bpb);setBars(t);bake(t)}setMute(t,!!k?.muted);setDyn(t,'comp',!!k?.comp,(k?.amt||AMT).comp);setDyn(t,'rev',!!k?.rev,(k?.amt||AMT).rev);setEq(t,eqOf(k))})}
 // new song: empty all tracks and unlock the tempo; saved songs are kept
 $('newsong').onclick=()=>{if(tracks.some(t=>t.raw)&&!confirm('Start a new song? Unsaved tracks are lost.'))return;
   if(armed>=0){armed=-1;recFrom=null;node.port.postMessage({arm:false})}if(ed)$('edx').click();
-  tracks.forEach(t=>{const inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=t.dr=null;t.el.querySelector('.bars').innerHTML='';voxSet(t,0);
+  tracks.forEach(t=>{const inp=t.el.querySelector('input');if(t.src)t.src.stop();t.src=t.raw=t.dr=t.dv=null;t.el.querySelector('.bars').innerHTML='';voxSet(t,0);
     inp.value=1;t.el.querySelector('.bv').textContent='×1';setMute(t,false);setDyn(t,'comp',false,AMT.comp);setDyn(t,'rev',false,AMT.rev);setEq(t,EQP.Flat)});
   song=null;$('songs').value='';if(ctx.state!='running')run(true);resetTransport()};
 $('delsong').onclick=async()=>{const name=$('songs').value;if(!name)return alert('Pick a song in the list first');
@@ -477,7 +480,7 @@ function buildTracks(){for(let i=tracks.length;i<N;i++){const el=document.create
   // moving an amount slider also switches that effect on
   el.querySelectorAll('.fxr').forEach(e=>e.oninput=()=>setDyn(t,e.dataset.k,true,e.value/100));
   el.querySelector('.tsv').onclick=async()=>{if(!t.raw)return alert('Record this track first');const name=prompt('Track name',`Track ${i+1} `+new Date().toLocaleString());if(!name)return;
-    await idb('readwrite',s=>s.put({bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,b:t.b,total:t.total,vol:+el.querySelector('input').value,comp:t.comp,rev:t.rev,amt:t.amt,eq:t.eqg,vox:t.vox,o:t.o,dr:t.dr},'track:'+name))};
+    await idb('readwrite',s=>s.put({bpm:tempo,bpb:+$('bpb').value,sr:ctx.sampleRate,raw:t.raw,dc:t.dc,off:t.off,pre:t.pre,shift:t.shift,n:t.n,b:t.b,total:t.total,vol:+el.querySelector('input').value,comp:t.comp,rev:t.rev,amt:t.amt,eq:t.eqg,vox:t.vox,o:t.o,dr:t.dr,dv:t.dv},'track:'+name))};
   el.querySelector('.tld').onclick=()=>openLib(t);
   el.querySelector('.wav').onclick=async()=>{if(!t.src)return alert('Record this track first');const m=await saveBlob(wavName(t),wav(t.src.buffer));if(NAT)alert(m)};
   el.querySelector('.main').onclick=()=>tap(i);
@@ -497,7 +500,7 @@ function buildTracks(){for(let i=tracks.length;i<N;i++){const el=document.create
 // ordinary take, so pads, mute, EQ, save and export work as for a mic take, and a tempo change renders it again. Taps snap to 1/16 notes.
 // The grid shows every bar of the pattern, one under the other: a row per sound and a cell per 1/16; a tap on a cell puts a hit there or takes it away
 let kit,dk=null,dkRec=false,dkT,dkDue=0,dkI;
-const dkSnd=p=>{const s=ctx.createBufferSource();s.buffer=kit[p].buf;s.connect(dk.gain);s.start();return s},dkPos=()=>{const nb=+$('dkB').value*+$('bpb').value;return(((ctx.currentTime-(tracks.some(k=>k.raw)?song:t0))*tempo/60%nb)+nb)%nb};
+const DKL=.55,dkSnd=p=>{const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=kit[p].buf;g.gain.value=DKL*(dk.dv?.[p]??1);s.connect(g).connect(dk.gain);s.start();return s},dkPos=()=>{const nb=+$('dkB').value*+$('bpb').value;return(((ctx.currentTime-(tracks.some(k=>k.raw)?song:t0))*tempo/60%nb)+nb)%nb};
 const filt=(x,hp,f,Q)=>{const w=2*Math.PI*f/ctx.sampleRate,al=Math.sin(w)/2/Q,c=Math.cos(w),a0=1+al,b=hp?[(1+c)/2,-1-c,(1+c)/2]:[al,0,-al],a1=-2*c/a0,a2=(1-al)/a0;let z1=0,z2=0;
   return x.map(v=>{const o=b[0]/a0*v+z1;z1=b[1]/a0*v-a1*o+z2;z2=b[2]/a0*v-a2*o;return o})};
 function makeKit(){const sr=ctx.sampleRate,T=2*Math.PI,E=Math.exp,mk=(len,f)=>Float32Array.from({length:Math.round(len*sr)},(_,i)=>f(i/sr)),nz=()=>Math.random()*2-1,
@@ -512,9 +515,15 @@ function makeKit(){const sr=ctx.sampleRate,T=2*Math.PI,E=Math.exp,mk=(len,f)=>Fl
     ['Cowbell','#369',.35,filt(mk(.25,t=>(Math.sign(Math.sin(T*540*t))+Math.sign(Math.sin(T*800*t)))*E(-t/.06)),0,2600,1)],
     ['Crash','#666',.35,filt(mk(.5,t=>(metal(t,3)+nz())*E(-t/.13)),1,5000,.7)]].map(([n,c,pk,x],p)=>{let m=0;for(const v of x)m=Math.max(m,Math.abs(v));
       const f=Math.round(.005*sr),buf=ctx.createBuffer(1,x.length,sr),b=document.createElement('button');x=x.map((v,i)=>v*pk/m*Math.min(1,(x.length-i)/f));buf.copyToChannel(x,0);
-      b.textContent=n;b.style.background=c;b.onpointerdown=()=>{b.classList.add('on');drumHit(p)};b.onpointerup=b.onpointercancel=b.onpointerleave=()=>b.classList.remove('on');b.oncontextmenu=e=>e.preventDefault();$('dkP').append(b);return{x,buf,c}})}
+      b.textContent=n;b.style.background=c;b.onpointerdown=()=>{b.classList.add('on');drumHit(p)};b.onpointerup=b.onpointercancel=b.onpointerleave=()=>b.classList.remove('on');b.oncontextmenu=e=>e.preventDefault();$('dkP').append(b);return{x,buf,c,n}})}
 function drumRaw(t){const d=t.dr,sr=ctx.sampleRate,L=Math.round(d.bars*bar*sr),x=new Float32Array(L),nb=d.bars*+$('bpb').value;if(!tracks.some(k=>k.raw))song=t0;
-  for(const[p,b]of d.hits)if(b<nb){const k=kit[p].x,o=Math.round(b*60/tempo*sr);for(let i=0;i<k.length;i++)x[(o+i)%L]+=k[i]}
+  for(const[p,b]of d.hits)if(b<nb){const k=kit[p].x,o=Math.round(b*60/tempo*sr),v=t.dv?.[p]??1;for(let i=0;i<k.length;i++)x[(o+i)%L]+=k[i]*v}
+  // drum limiter: where sounds add up over 0.9 the level dips, starting 3 ms before the peak and back over 80 ms, so nothing clips or
+  // distorts. Twice round the loop each way, so its end knows its start. Then all of it comes down to DKL, under the master limiter
+  const gn=new Float32Array(L),at=Math.exp(-1/(.003*sr)),rl=Math.exp(-1/(.08*sr));let g=1;
+  for(let j=2*L-1;j>=0;j--){const i=j%L;gn[i]=g=Math.min(1,.9/Math.abs(x[i]),1-(1-g)*at)}
+  for(let j=0;j<2*L;j++){const i=j%L;gn[i]=g=Math.min(gn[i],1-(1-g)*rl)}
+  for(let i=0;i<L;i++)x[i]*=gn[i]*DKL;
   Object.assign(t,{raw:x,o:null,dc:2,pre:0,off:0,shift:0,b:0,n:d.bars,total:d.bars,line:song});setBars(t);bake(t);draw(t)}
 // a pad always sounds at once; with Rec on the hit also joins the pattern at the nearest 1/16 of where the loop is.
 // The loop is rendered again only once the live sound has ended, so the two never play on top of each other
@@ -528,7 +537,13 @@ $('dkG').onclick=e=>{const i=[...$('dkG').children].indexOf(e.target),bpb=+$('bp
   const p=(i/n|0)%8,b=(i/n/8|0)*bpb+i%n/4,d=dk.dr||(dk.dr={bars:+$('dkB').value,hits:[]}),k=d.hits.findIndex(h=>h[0]==p&&h[1]==b);clearTimeout(dkT);dkDue=0;
   if(k<0){d.hits.push([p,b]);dkSnd(p)}else d.hits.splice(k,1);if(d.hits.length)drumRaw(dk);else dk.el.querySelector('.clr').click();dkDraw()};
 // the light column is the 1/16 now playing, in its bar
-function openDk(t){dk=t;$('dk').style.display='';$('dkT').textContent=`T${t.i+1} drums`;$('dkB').value=t.dr?.bars||1;dkDraw();clearInterval(dkI);
+// a knob per sound, as on a pad controller: drag up or down, 0 to x2, straight up = x1. Kept with the track (t.dv)
+let kn=null;const knobs=()=>[...$('dkK').querySelectorAll('b')];
+$('dkK').onpointerdown=e=>{const p=knobs().indexOf(e.target);if(p<0)return;$('dkK').setPointerCapture(e.pointerId);kn={p,y:e.clientY,v:dk.dv?.[p]??1}};
+$('dkK').onpointermove=e=>{if(!kn)return;const v=Math.max(0,Math.min(2,kn.v+(kn.y-e.clientY)/60));(dk.dv||(dk.dv=kit.map(()=>1)))[kn.p]=v;knobs()[kn.p].style.transform=`rotate(${(v-1)*135}deg)`};
+$('dkK').onpointerup=$('dkK').onpointercancel=()=>{if(!kn)return;kn=null;if(dk.dr)drumRaw(dk);autosave()};
+function openDk(t){dk=t;$('dk').style.display='';$('dkT').textContent=`T${t.i+1} drums`;$('dkB').value=t.dr?.bars||1;dkDraw();
+  $('dkK').innerHTML=kit.map((k,p)=>`<div><b style="border-color:${k.c};transform:rotate(${((t.dv?.[p]??1)-1)*135}deg)"></b>${k.n}</div>`).join('');clearInterval(dkI);
   dkI=setInterval(()=>{const H=$('dkH'),bpb=+$('bpb').value,b=dkPos();H.style.display=ctx.state=='running'?'':'none';H.style.top=(b/bpb|0)/+$('dkB').value*100+'%';H.style.left=Math.floor(b%bpb*4)/(bpb*4)*100+'%'},40)}
 $('dkR').onclick=()=>{dkRec=!dkRec;$('dkR').textContent=dkRec?'Rec ON':'Rec off';$('dkR').classList.toggle('on',dkRec)};
 $('dkB').onchange=()=>{if(dk.dr){dk.dr.bars=+$('dkB').value;drumRaw(dk)}dkDraw()};
